@@ -5031,8 +5031,8 @@ def check_position_in_bed(bed_file_path, chrom, pos_1_indexed, strand):
                         bed_strand == strand:
                             return True
         return False
-    except FileNotFoundError:
-        print(f"Fichier {bed_file_path} non trouvé.")
+    except (FileNotFoundError, PermissionError):
+        print("Fichier {0} inaccessible.".format(bed_file_path))
         return False
 
 
