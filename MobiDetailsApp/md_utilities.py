@@ -3723,7 +3723,9 @@ def parse_spliceai2_record(record, pos, ref, alt, strand, vv_tx_info, transcript
                 ex_num = tx_exons[a_idx]['num']
                 sh = a_sh + a_ext_adj
                 kind = '+{0} bp exon extension'.format(sh) if sh > 0 else '{0} bp exon truncation'.format(sh)
-                feat = '{0} 3\'ss (Exon {1}):'.format('Alternative' if jg['ref'] >= 0.10 else 'Cryptic', ex_num)
+                feat = '{0} 3\'ss (Exon {1}, {2} bp):'.format(
+                    'Alternative' if jg['ref'] >= 0.10 else 'Cryptic', ex_num, _signed_int(sh)
+                )
                 desc = '{0}:{1}->{2}, {3} at Exon {4} 3\'ss ({5})'.format(
                     chrom, jg['dPos'], jg['aPos'], kind, ex_num, _phase_tag(sh, sh > 0)
                 )
@@ -3731,7 +3733,9 @@ def parse_spliceai2_record(record, pos, ref, alt, strand, vv_tx_info, transcript
                 ex_num = tx_exons[d_idx]['num']
                 sh = d_sh + d_ext_adj
                 kind = '+{0} bp exon extension'.format(sh) if sh > 0 else '{0} bp exon truncation'.format(sh)
-                feat = '{0} 5\'ss (Exon {1}):'.format('Alternative' if jg['ref'] >= 0.10 else 'Cryptic', ex_num)
+                feat = '{0} 5\'ss (Exon {1}, {2} bp):'.format(
+                    'Alternative' if jg['ref'] >= 0.10 else 'Cryptic', ex_num, _signed_int(sh)
+                )
                 desc = '{0}:{1}->{2}, {3} at Exon {4} 5\'ss ({5})'.format(
                     chrom, jg['dPos'], jg['aPos'], kind, ex_num, _phase_tag(sh, sh > 0)
                 )

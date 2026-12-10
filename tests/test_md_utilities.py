@@ -1702,7 +1702,7 @@ def test_parse_spliceai2_record_minus_strand_and_skipping():
     assert res['zeroDefault'] is False
     assert res['top1DTag'] == 'AL, +0'
     feats = [o['feat'] for o in res['outcomes']]
-    assert any("Cryptic 3'ss (Exon 2)" in f for f in feats)
+    assert any("Cryptic 3'ss (Exon 2, +12 bp)" in f for f in feats)
     assert any('Exon 2 skipping' in f for f in feats)
     assert any('Canonical loss (Exon 1->Exon 2)' in f for f in feats)
     loss_out = [o for o in res['outcomes'] if 'Canonical loss' in o['feat']][0]
