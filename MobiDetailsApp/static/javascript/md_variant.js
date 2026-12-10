@@ -1715,11 +1715,13 @@ $(document).ready(function() {
           var re_sai2 = /^[+-]?\d(\.\d+)?$/;
           var re = /^\d\.\d{2}$/;
           var totest = Math.abs(parseFloat(split_str[0]));
-          if (is_sai2_row && !isNaN(totest) && re_sai2.test(split_str[0])) {
-            if (totest <= 0.1) {color_style = '#00A020'}
-            else if (totest > 0.5) {color_style = '#FF0000'}
-            else if (totest > 0.25) {color_style = '#FF6020'}
-            else if (totest > 0.1) {color_style = '#FFA020'}
+          if (is_sai2_row) {
+            if (!isNaN(totest) && re_sai2.test(split_str[0])) {
+              if (totest <= 0.1) {color_style = '#00A020'}
+              else if (totest > 0.5) {color_style = '#FF0000'}
+              else if (totest > 0.25) {color_style = '#FF6020'}
+              else if (totest > 0.1) {color_style = '#FFA020'}
+            }
           }
           else if (!isNaN(totest) && re.test(split_str[0])) {
             if (totest < 0.2) {color_style = '#00A020'}
@@ -2158,16 +2160,16 @@ var sai2_state = null;
 var SAI2_DEFAULT_READOUT = 'Hover an arc or splice site for exact GRCh38 coordinates and \u0394 scores. Drag horizontally or use \u2212 / + to zoom.';
 
 function toggle_spliceai2_detailed() {
-  var el = $('#spliceai2_detailed');
-  el.toggle();
-  // Recalculate DataTables Responsive column widths when revealed from display:none
-  if (el.is(':visible') && $.fn.DataTable.isDataTable('#spliceai2_full_table')) {
+  var panel = $('#spliceai2_detailed');
+  panel.toggle();
+  // recalculate DataTables Responsive column widths when revealed from display:none
+  if (panel.is(':visible') && $.fn.DataTable.isDataTable('#spliceai2_full_table')) {
     $('#spliceai2_full_table').DataTable().columns.adjust().responsive.recalc();
   }
 }
 
-function sai2_esc_html(s) {
-  return String(s == null ? '' : s)
+function sai2_esc_html(raw_text) {
+  return String(raw_text == null ? '' : raw_text)
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -2177,16 +2179,19 @@ function sai2_esc_html(s) {
 
 function update_sai2_default_readout() {
   var readout = document.getElementById('sai2_readout_left');
-  if (!readout || !sai2_state) return;
-  if (sai2_state.filterOid === 'all') {
+  if (!readout || !sai2_state) {
+    return;
+  }
+  if (sai2_state.filter_oid === 'all') {
     readout.textContent = SAI2_DEFAULT_READOUT;
     return;
   }
-  var outs = sai2_state.data.outcomes || [];
-  for (var i = 0; i < outs.length; i++) {
-    if (outs[i].id === sai2_state.filterOid) {
-      var o = outs[i];
-      readout.textContent = o.feat + ' ' + o.desc + (o.jSub ? (' ' + o.jSub) : '');
+  var outcomes = sai2_state.data.outcomes || [];
+  for (var i = 0; i < outcomes.length; i++) {
+    if (outcomes[i].id === sai2_state.filter_oid) {
+      var out_item = outcomes[i];
+      var sub_text = out_item.jSub ? (' ' + out_item.jSub) : '';
+      readout.textContent = out_item.feat + ' ' + out_item.desc + sub_text;
       return;
     }
   }
@@ -2196,46 +2201,53 @@ function update_sai2_default_readout() {
 function init_spliceai2_visual(data) {
   sai2_state = {
     data: data,
-    filterOid: 'all',
-    hoverOid: null,
-    viewMin: data.autoRegion[0],
-    viewMax: data.autoRegion[1],
+    filter_oid: 'all',
+    hover_oid: null,
+    view_min: data.autoRegion[0],
+    view_max: data.autoRegion[1],
     dragging: false,
-    dragStartX: 0,
-    dragStartRange: null
+    drag_start_x: 0,
+    drag_start_range: null
   };
 
-  var sel = document.getElementById('sai2_outcome_select');
-  if (sel) {
-    while (sel.firstChild) sel.removeChild(sel.firstChild);
-    var optAll = document.createElement('option');
-    optAll.value = 'all';
-    optAll.textContent = 'Display: All predicted events (' + data.outcomes.length + ')';
-    sel.appendChild(optAll);
-    for (var i = 0; i < data.outcomes.length; i++) {
-      var o = data.outcomes[i];
-      var opt = document.createElement('option');
-      opt.value = o.id;
-      var suffix = (o.jDelta && o.jDelta !== '-') ? (' (' + o.jDelta + ')') : '';
-      opt.textContent = o.feat.replace(/:$/, '') + suffix;
-      sel.appendChild(opt);
+  // populate outcome filter dropdown
+  var outcome_select = document.getElementById('sai2_outcome_select');
+  if (outcome_select) {
+    while (outcome_select.firstChild) {
+      outcome_select.removeChild(outcome_select.firstChild);
     }
-    sel.addEventListener('change', function(ev) {
-      sai2_state.filterOid = ev.target.value;
+    var opt_all = document.createElement('option');
+    opt_all.value = 'all';
+    opt_all.textContent = 'Display: All predicted events (' + data.outcomes.length + ')';
+    outcome_select.appendChild(opt_all);
+
+    for (var i = 0; i < data.outcomes.length; i++) {
+      var out_item = data.outcomes[i];
+      var opt = document.createElement('option');
+      opt.value = out_item.id;
+      var suffix = (out_item.jDelta && out_item.jDelta !== '-') ? (' (' + out_item.jDelta + ')') : '';
+      opt.textContent = out_item.feat.replace(/:$/, '') + suffix;
+      outcome_select.appendChild(opt);
+    }
+    outcome_select.addEventListener('change', function(ev) {
+      sai2_state.filter_oid = ev.target.value;
       apply_sai2_outcome_opacity();
       update_sai2_default_readout();
     });
   }
 
-  var scaleSel = document.getElementById('sai2_scale_select');
-  if (scaleSel) {
-    scaleSel.addEventListener('change', render_spliceai2_sashimi);
+  var scale_select = document.getElementById('sai2_scale_select');
+  if (scale_select) {
+    scale_select.addEventListener('change', render_spliceai2_sashimi);
   }
 
+  // wire ctrl+wheel zoom and horizontal drag-to-pan on the SVG canvas
   var svg = document.getElementById('sai2_svg');
   if (svg) {
     svg.addEventListener('wheel', function(ev) {
-      if (!ev.ctrlKey && !ev.metaKey) return;
+      if (!ev.ctrlKey && !ev.metaKey) {
+        return;
+      }
       ev.preventDefault();
       zoom_spliceai2_plot(ev.deltaY > 0 ? 1.25 : 0.8);
     }, { passive: false });
@@ -2243,22 +2255,26 @@ function init_spliceai2_visual(data) {
     svg.addEventListener('mousedown', function(ev) {
       ev.preventDefault();
       sai2_state.dragging = true;
-      sai2_state.dragStartX = ev.clientX;
-      sai2_state.dragStartRange = [sai2_state.viewMin, sai2_state.viewMax];
+      sai2_state.drag_start_x = ev.clientX;
+      sai2_state.drag_start_range = [sai2_state.view_min, sai2_state.view_max];
       svg.style.cursor = 'grabbing';
     });
+
     window.addEventListener('mousemove', function(ev) {
-      if (!sai2_state || !sai2_state.dragging) return;
+      if (!sai2_state || !sai2_state.dragging) {
+        return;
+      }
       var rect = svg.getBoundingClientRect();
-      var dxFrac = (ev.clientX - sai2_state.dragStartX) / Math.max(200, rect.width);
-      var span = sai2_state.dragStartRange[1] - sai2_state.dragStartRange[0];
-      var compressed = document.getElementById('sai2_scale_select').value === 'compressed';
-      var sign = (compressed && sai2_state.data.strand === '-') ? 1 : -1;
-      var shift = Math.round(sign * dxFrac * span);
-      sai2_state.viewMin = sai2_state.dragStartRange[0] + shift;
-      sai2_state.viewMax = sai2_state.dragStartRange[1] + shift;
+      var dx_frac = (ev.clientX - sai2_state.drag_start_x) / Math.max(200, rect.width);
+      var span = sai2_state.drag_start_range[1] - sai2_state.drag_start_range[0];
+      var is_compressed = document.getElementById('sai2_scale_select').value === 'compressed';
+      var sign = (is_compressed && sai2_state.data.strand === '-') ? 1 : -1;
+      var shift = Math.round(sign * dx_frac * span);
+      sai2_state.view_min = sai2_state.drag_start_range[0] + shift;
+      sai2_state.view_max = sai2_state.drag_start_range[1] + shift;
       render_spliceai2_sashimi();
     });
+
     window.addEventListener('mouseup', function() {
       if (sai2_state && sai2_state.dragging) {
         sai2_state.dragging = false;
@@ -2271,501 +2287,714 @@ function init_spliceai2_visual(data) {
 }
 
 function zoom_spliceai2_plot(factor) {
-  if (!sai2_state) return;
-  var C = sai2_state.data;
-  var curSpan = Math.max(1, sai2_state.viewMax - sai2_state.viewMin);
-  var maxSpan = Math.max(C.fullRegion[1] - C.fullRegion[0], 65536);
-  var newSpan = Math.max(600, Math.min(maxSpan, curSpan * factor));
-  if (C.pos >= sai2_state.viewMin && C.pos <= sai2_state.viewMax) {
-    var frac = (C.pos - sai2_state.viewMin) / curSpan;
-    sai2_state.viewMin = Math.round(C.pos - frac * newSpan);
-    sai2_state.viewMax = Math.round(sai2_state.viewMin + newSpan);
-  } else {
-    var mid = (sai2_state.viewMin + sai2_state.viewMax) / 2;
-    sai2_state.viewMin = Math.round(mid - newSpan / 2);
-    sai2_state.viewMax = Math.round(mid + newSpan / 2);
+  if (!sai2_state) {
+    return;
+  }
+  var data = sai2_state.data;
+  var cur_span = Math.max(1, sai2_state.view_max - sai2_state.view_min);
+  var max_span = Math.max(data.fullRegion[1] - data.fullRegion[0], 65536);
+  var new_span = Math.max(600, Math.min(max_span, cur_span * factor));
+
+  // keep the variant position anchored on screen when visible
+  if (data.pos >= sai2_state.view_min && data.pos <= sai2_state.view_max) {
+    var frac = (data.pos - sai2_state.view_min) / cur_span;
+    sai2_state.view_min = Math.round(data.pos - frac * new_span);
+    sai2_state.view_max = Math.round(sai2_state.view_min + new_span);
+  }
+  else {
+    var mid = (sai2_state.view_min + sai2_state.view_max) / 2;
+    sai2_state.view_min = Math.round(mid - new_span / 2);
+    sai2_state.view_max = Math.round(mid + new_span / 2);
   }
   render_spliceai2_sashimi();
 }
 
 function reset_spliceai2_zoom() {
-  if (!sai2_state) return;
-  sai2_state.viewMin = sai2_state.data.autoRegion[0];
-  sai2_state.viewMax = sai2_state.data.autoRegion[1];
+  if (!sai2_state) {
+    return;
+  }
+  sai2_state.view_min = sai2_state.data.autoRegion[0];
+  sai2_state.view_max = sai2_state.data.autoRegion[1];
   render_spliceai2_sashimi();
 }
 
 function full_spliceai2_zoom() {
-  if (!sai2_state) return;
-  sai2_state.viewMin = sai2_state.data.fullRegion[0];
-  sai2_state.viewMax = sai2_state.data.fullRegion[1];
+  if (!sai2_state) {
+    return;
+  }
+  sai2_state.view_min = sai2_state.data.fullRegion[0];
+  sai2_state.view_max = sai2_state.data.fullRegion[1];
   render_spliceai2_sashimi();
 }
 
 // Piecewise genomic-to-pixel scale: compresses long introns logarithmically and flips '-' strand to 5' -> 3'
-function build_spliceai2_scale(C, gMin, gMax, x0, x1, compressed) {
-  var visExons = C.exons.filter(function(e) { return e.end >= gMin && e.start <= gMax; });
-  var fwd, segs = [];
-  if (!compressed) {
-    fwd = function(g) { return x0 + ((g - gMin) / Math.max(1, gMax - gMin)) * (x1 - x0); };
-  } else {
-    var ivs = [];
-    for (var i = 0; i < visExons.length; i++) {
-      var e = visExons[i];
-      var s = Math.max(gMin, e.start - 55);
-      var en = Math.min(gMax, e.end + 55);
-      if (e.exts && e.exts.length) {
-        for (var ei = 0; ei < e.exts.length; ei++) {
-          s = Math.min(s, Math.max(gMin, e.exts[ei].start - 25));
-          en = Math.max(en, Math.min(gMax, e.exts[ei].end + 25));
-        }
-      }
-      ivs.push([s, en]);
+function build_spliceai2_scale(data, g_min, g_max, x_left, x_right, is_compressed) {
+  var vis_exons = [];
+  for (var i = 0; i < data.exons.length; i++) {
+    if (data.exons[i].end >= g_min && data.exons[i].start <= g_max) {
+      vis_exons.push(data.exons[i]);
     }
-    if (C.pos >= gMin && C.pos <= gMax) {
-      ivs.push([Math.max(gMin, C.pos - 40), Math.min(gMax, C.pos + 40)]);
-    }
-    ivs.sort(function(a, b) { return a[0] - b[0]; });
-    var merged = [];
-    for (var m = 0; m < ivs.length; m++) {
-      if (!merged.length || ivs[m][0] > merged[merged.length - 1][1]) merged.push([ivs[m][0], ivs[m][1]]);
-      else merged[merged.length - 1][1] = Math.max(merged[merged.length - 1][1], ivs[m][1]);
-    }
-    var cur = gMin;
-    for (var k = 0; k < merged.length; k++) {
-      if (merged[k][0] > cur) segs.push({ s: cur, e: merged[k][0], comp: true });
-      segs.push({ s: merged[k][0], e: merged[k][1], comp: false });
-      cur = merged[k][1];
-    }
-    if (cur < gMax) segs.push({ s: cur, e: gMax, comp: true });
-    var intrW = visExons.length > 6 ? 120 : 210;
-    var tot = 0;
-    for (var j = 0; j < segs.length; j++) {
-      segs[j].bp = Math.max(1, segs[j].e - segs[j].s);
-      segs[j].w = segs[j].comp ? Math.min(segs[j].bp, intrW + 40 * Math.log10(Math.max(10, segs[j].bp))) : segs[j].bp;
-      tot += segs[j].w;
-    }
-    var acc = x0;
-    for (var p = 0; p < segs.length; p++) {
-      segs[p].x0 = acc;
-      segs[p].x1 = acc + (segs[p].w / Math.max(1, tot)) * (x1 - x0);
-      acc = segs[p].x1;
-    }
-    fwd = function(g) {
-      if (g <= gMin) return x0;
-      if (g >= gMax) return x1;
-      for (var q = 0; q < segs.length; q++) {
-        if (g >= segs[q].s && g <= segs[q].e) {
-          return segs[q].x0 + ((g - segs[q].s) / segs[q].bp) * (segs[q].x1 - segs[q].x0);
-        }
-      }
-      return x1;
+  }
+
+  var forward_map;
+  var segments = [];
+  if (!is_compressed) {
+    forward_map = function(g_pos) {
+      return x_left + ((g_pos - g_min) / Math.max(1, g_max - g_min)) * (x_right - x_left);
     };
   }
-  var flip = compressed && C.strand === '-';
-  var fn = function(g) { return flip ? (x0 + x1 - fwd(g)) : fwd(g); };
-  fn.flipped = flip;
-  fn.segs = segs;
-  fn.visExons = visExons;
-  return fn;
+  else {
+    // collect uncompressed intervals around visible exons, extensions, and the variant
+    var intervals = [];
+    for (var e_idx = 0; e_idx < vis_exons.length; e_idx++) {
+      var exon = vis_exons[e_idx];
+      var iv_start = Math.max(g_min, exon.start - 55);
+      var iv_end = Math.min(g_max, exon.end + 55);
+      if (exon.exts && exon.exts.length) {
+        for (var ext_i = 0; ext_i < exon.exts.length; ext_i++) {
+          iv_start = Math.min(iv_start, Math.max(g_min, exon.exts[ext_i].start - 25));
+          iv_end = Math.max(iv_end, Math.min(g_max, exon.exts[ext_i].end + 25));
+        }
+      }
+      intervals.push([iv_start, iv_end]);
+    }
+    if (data.pos >= g_min && data.pos <= g_max) {
+      intervals.push([Math.max(g_min, data.pos - 40), Math.min(g_max, data.pos + 40)]);
+    }
+    intervals.sort(function(a, b) {
+      return a[0] - b[0];
+    });
+
+    // merge overlapping intervals
+    var merged = [];
+    for (var m = 0; m < intervals.length; m++) {
+      if (!merged.length || intervals[m][0] > merged[merged.length - 1][1]) {
+        merged.push([intervals[m][0], intervals[m][1]]);
+      }
+      else {
+        merged[merged.length - 1][1] = Math.max(merged[merged.length - 1][1], intervals[m][1]);
+      }
+    }
+
+    // build alternating compressed-intron and full-scale exon segments
+    var cursor = g_min;
+    for (var k = 0; k < merged.length; k++) {
+      if (merged[k][0] > cursor) {
+        segments.push({ s: cursor, e: merged[k][0], comp: true });
+      }
+      segments.push({ s: merged[k][0], e: merged[k][1], comp: false });
+      cursor = merged[k][1];
+    }
+    if (cursor < g_max) {
+      segments.push({ s: cursor, e: g_max, comp: true });
+    }
+
+    var intron_weight_base = vis_exons.length > 6 ? 120 : 210;
+    var total_weight = 0;
+    for (var s_idx = 0; s_idx < segments.length; s_idx++) {
+      var seg = segments[s_idx];
+      seg.bp = Math.max(1, seg.e - seg.s);
+      if (seg.comp) {
+        seg.w = Math.min(seg.bp, intron_weight_base + 40 * Math.log10(Math.max(10, seg.bp)));
+      }
+      else {
+        seg.w = seg.bp;
+      }
+      total_weight += seg.w;
+    }
+
+    var x_acc = x_left;
+    for (var p = 0; p < segments.length; p++) {
+      segments[p].x0 = x_acc;
+      segments[p].x1 = x_acc + (segments[p].w / Math.max(1, total_weight)) * (x_right - x_left);
+      x_acc = segments[p].x1;
+    }
+
+    forward_map = function(g_pos) {
+      if (g_pos <= g_min) {
+        return x_left;
+      }
+      if (g_pos >= g_max) {
+        return x_right;
+      }
+      for (var q = 0; q < segments.length; q++) {
+        if (g_pos >= segments[q].s && g_pos <= segments[q].e) {
+          return segments[q].x0 + ((g_pos - segments[q].s) / segments[q].bp) * (segments[q].x1 - segments[q].x0);
+        }
+      }
+      return x_right;
+    };
+  }
+
+  var is_flipped = is_compressed && data.strand === '-';
+  var map_fn = function(g_pos) {
+    return is_flipped ? (x_left + x_right - forward_map(g_pos)) : forward_map(g_pos);
+  };
+  map_fn.flipped = is_flipped;
+  map_fn.segs = segments;
+  map_fn.visExons = vis_exons;
+  return map_fn;
 }
 
 function sai2_bezier_pt(x1, y1, cx1, cy1, cx2, cy2, x2, y2, t) {
   var u = 1 - t;
   return {
-    x: u*u*u*x1 + 3*u*u*t*cx1 + 3*u*t*t*cx2 + t*t*t*x2,
-    y: u*u*u*y1 + 3*u*u*t*cy1 + 3*u*t*t*cy2 + t*t*t*y2
+    x: u * u * u * x1 + 3 * u * u * t * cx1 + 3 * u * t * t * cx2 + t * t * t * x2,
+    y: u * u * u * y1 + 3 * u * u * t * cy1 + 3 * u * t * t * cy2 + t * t * t * y2
   };
 }
 
-function sai2_boxes_overlap(a, b) {
-  return !(a.x2 < b.x1 || a.x1 > b.x2 || a.y2 < b.y1 || a.y1 > b.y2);
+function sai2_boxes_overlap(box_a, box_b) {
+  return !(box_a.x2 < box_b.x1 || box_a.x1 > box_b.x2 || box_a.y2 < box_b.y1 || box_a.y1 > box_b.y2);
 }
 
 // Greedy interval layering so overlapping arcs stack cleanly in 3 visual tiers (unmeasured arcs stay at tier 0)
-function assign_sai2_tiers(jxns) {
-  var sorted = jxns.slice().sort(function(a, b) {
-    var ua = a.unmeasured ? 0 : 1, ub = b.unmeasured ? 0 : 1;
-    if (ua !== ub) return ua - ub;
+function assign_sai2_tiers(junctions) {
+  var sorted = junctions.slice().sort(function(a, b) {
+    var ua = a.unmeasured ? 0 : 1;
+    var ub = b.unmeasured ? 0 : 1;
+    if (ua !== ub) {
+      return ua - ub;
+    }
     return Math.abs(a.d - a.a) - Math.abs(b.d - b.a);
   });
-  var intervals = [];
+
+  var placed = [];
   for (var i = 0; i < sorted.length; i++) {
-    var j = sorted[i];
-    if (j.unmeasured) {
-      j._tier = 0;
+    var jxn = sorted[i];
+    if (jxn.unmeasured) {
+      jxn._tier = 0;
       continue;
     }
-    var lo = Math.min(j.d, j.a), hi = Math.max(j.d, j.a), lvl = 0;
-    for (var p = 0; p < intervals.length; p++) {
-      if (!(hi <= intervals[p].lo + 5 || lo >= intervals[p].hi - 5)) {
-        lvl = Math.max(lvl, intervals[p].lvl + 1);
+    var lo = Math.min(jxn.d, jxn.a);
+    var hi = Math.max(jxn.d, jxn.a);
+    var level = 0;
+    for (var p = 0; p < placed.length; p++) {
+      if (!(hi <= placed[p].lo + 5 || lo >= placed[p].hi - 5)) {
+        level = Math.max(level, placed[p].lvl + 1);
       }
     }
-    j._tier = Math.min(2, lvl);
-    intervals.push({ lo: lo, hi: hi, lvl: j._tier });
+    jxn._tier = Math.min(2, level);
+    placed.push({ lo: lo, hi: hi, lvl: jxn._tier });
   }
   return sorted;
 }
 
 function render_spliceai2_sashimi() {
-  if (!sai2_state) return;
-  var C = sai2_state.data;
-  var gMin = sai2_state.viewMin, gMax = sai2_state.viewMax;
-  var spanKb = ((gMax - gMin) / 1000).toFixed(1);
-  var coordTxt = C.chrom + ':' + Math.round(gMin).toLocaleString() + '\u2013' + Math.round(gMax).toLocaleString();
-  var visNums = C.exons.filter(function(e) { return !e.pseudo && e.end >= gMin && e.start <= gMax; }).map(function(e) { return e.num; });
-  var winInfo = document.getElementById('sai2_window_info');
-  if (winInfo) {
-    winInfo.textContent = visNums.length
-      ? ('Exons ' + Math.min.apply(null, visNums) + '\u2013' + Math.max.apply(null, visNums) + ' (' + coordTxt + ', ' + spanKb + ' kb)')
-      : (coordTxt + ' (' + spanKb + ' kb)');
+  if (!sai2_state) {
+    return;
+  }
+  var data = sai2_state.data;
+  var g_min = sai2_state.view_min;
+  var g_max = sai2_state.view_max;
+  var span_kb = ((g_max - g_min) / 1000).toFixed(1);
+  var coord_txt = data.chrom + ':' + Math.round(g_min).toLocaleString() + '\u2013' + Math.round(g_max).toLocaleString();
+
+  var vis_nums = [];
+  for (var i = 0; i < data.exons.length; i++) {
+    var ex_item = data.exons[i];
+    if (!ex_item.pseudo && ex_item.end >= g_min && ex_item.start <= g_max) {
+      vis_nums.push(ex_item.num);
+    }
+  }
+  var win_info = document.getElementById('sai2_window_info');
+  if (win_info) {
+    if (vis_nums.length) {
+      win_info.textContent = 'Exons ' + Math.min.apply(null, vis_nums) + '\u2013' + Math.max.apply(null, vis_nums) + ' (' + coord_txt + ', ' + span_kb + ' kb)';
+    }
+    else {
+      win_info.textContent = coord_txt + ' (' + span_kb + ' kb)';
+    }
   }
 
-  var compressed = document.getElementById('sai2_scale_select').value === 'compressed';
+  var is_compressed = document.getElementById('sai2_scale_select').value === 'compressed';
   var svg = document.getElementById('sai2_svg');
-  var x0 = 64, x1 = 956;
-  var xOf = build_spliceai2_scale(C, gMin, gMax, x0, x1, compressed);
-  var out = [];
+  var x_left = 64;
+  var x_right = 956;
+  var x_of = build_spliceai2_scale(data, g_min, g_max, x_left, x_right, is_compressed);
+  var svg_parts = [];
 
-  if (C.pos >= gMin && C.pos <= gMax) {
-    var vx = xOf(C.pos);
-    out.push('<line x1="' + vx.toFixed(1) + '" y1="22" x2="' + vx.toFixed(1) + '" y2="306" stroke="#c53030" stroke-width="1" stroke-dasharray="3,3" stroke-opacity="0.65"/>');
-    var lx = Math.max(x0 + 55, Math.min(x1 - 135, vx));
-    out.push('<text x="' + lx.toFixed(1) + '" y="15" text-anchor="middle" font-family="Arial,sans-serif" font-size="11.5" font-weight="700" fill="#c53030">' + sai2_esc_html(C.cName) + '</text>');
+  // vertical dashed variant cursor across all tracks
+  if (data.pos >= g_min && data.pos <= g_max) {
+    var var_x = x_of(data.pos);
+    svg_parts.push('<line x1="' + var_x.toFixed(1) + '" y1="22" x2="' + var_x.toFixed(1) + '" y2="306" stroke="#c53030" stroke-width="1" stroke-dasharray="3,3" stroke-opacity="0.65"/>');
+    var label_x = Math.max(x_left + 55, Math.min(x_right - 135, var_x));
+    svg_parts.push('<text x="' + label_x.toFixed(1) + '" y="15" text-anchor="middle" font-family="Arial,sans-serif" font-size="11.5" font-weight="700" fill="#c53030">' + sai2_esc_html(data.cName) + '</text>');
   }
 
-  var orientTxt = xOf.flipped ? "5' \u2192 3' (\u2212 strand reversed)" : ('GRCh38 (' + C.strand + ' strand)');
-  out.push('<text x="' + x1 + '" y="15" text-anchor="end" font-family="Arial,sans-serif" font-size="11" fill="#666666">' + sai2_esc_html(orientTxt) + '</text>');
+  var orient_txt = x_of.flipped ? "5' \u2192 3' (\u2212 strand reversed)" : ('GRCh38 (' + data.strand + ' strand)');
+  svg_parts.push('<text x="' + x_right + '" y="15" text-anchor="end" font-family="Arial,sans-serif" font-size="11" fill="#666666">' + sai2_esc_html(orient_txt) + '</text>');
 
-  var EXON_H = 22;
+  var EXON_H = 30;
+  var EXT_RED = '#c53030';
 
-  function draw_track(yBase, laneH, isAlt) {
-    var yTop = yBase - laneH;
-    var baseCol = isAlt ? '#2b6cb0' : '#718096';
-    var trackTitle = isAlt ? 'Mutant (ALT) \u2014 2D Junction usage' : 'Wild-Type (REF) \u2014 2D Junction usage';
-    // Structural baseline only (no 0.0-1.0 Y-axis on exon lanes; exons are fixed-height RefSeq references)
-    out.push('<line x1="' + x0 + '" y1="' + yTop + '" x2="' + x0 + '" y2="' + yBase + '" stroke="#cccccc" stroke-width="1" shape-rendering="crispEdges"/>');
-    out.push('<line x1="' + x0 + '" y1="' + yBase + '" x2="' + x1 + '" y2="' + yBase + '" stroke="#bbbbbb" stroke-width="1" shape-rendering="crispEdges"/>');
-    out.push('<text x="' + (x0 + 8) + '" y="' + (yTop + 11) + '" font-family="Arial,sans-serif" font-size="11.5" font-weight="700" fill="' + baseCol + '">' + trackTitle + '</text>');
+  function draw_track(y_base, lane_h, is_alt) {
+    var y_top = y_base - lane_h;
+    var base_col = is_alt ? '#2b6cb0' : '#718096';
+    var track_title = is_alt ? 'Mutant (ALT)' : 'Wild-Type (REF)';
 
-    var exonBoxes = [], extBoxes = [];
-    xOf.visExons.forEach(function(ex) {
-      var raw1 = xOf(ex.start), raw2 = xOf(ex.end);
-      var pxL = Math.max(x0, Math.min(raw1, raw2));
-      var pxR = Math.max(pxL + 4, Math.min(x1, Math.max(raw1, raw2)));
-      var yRectTop = yBase - EXON_H;
+    // structural baseline only (no 0.0-1.0 Y-axis on exon tracks)
+    svg_parts.push('<line x1="' + x_left + '" y1="' + y_top + '" x2="' + x_left + '" y2="' + y_base + '" stroke="#cccccc" stroke-width="1" shape-rendering="crispEdges"/>');
+    svg_parts.push('<line x1="' + x_left + '" y1="' + y_base + '" x2="' + x_right + '" y2="' + y_base + '" stroke="#bbbbbb" stroke-width="1" shape-rendering="crispEdges"/>');
+    svg_parts.push('<text x="' + (x_left + 8) + '" y="' + (y_top + 11) + '" font-family="Arial,sans-serif" font-size="11.5" font-weight="700" fill="' + base_col + '">' + track_title + '</text>');
 
-      if (ex.pseudo) {
-        if (!isAlt && (ex.wt || 0) < 0.05) return;
-        var pCol = isAlt ? (ex.col || '#c53030') : '#718096';
-        var pTip = sai2_esc_html('Cryptic exon: ' + C.chrom + ':' + ex.start.toLocaleString() + '\u2013' + ex.end.toLocaleString() + ' (+' + (ex.end - ex.start + 1) + ' bp)');
-        var pOid = sai2_esc_html(ex.oid || '');
-        out.push('<g class="sai2-arc-grp sai2-interactive" data-oids="' + pOid + '" data-tip="' + pTip + '">');
-        out.push('<rect x="' + pxL.toFixed(2) + '" y="' + yRectTop.toFixed(2) + '" width="' + (pxR - pxL).toFixed(2) + '" height="' + EXON_H + '" fill="' + pCol + '" fill-opacity="' + (isAlt ? '0.28' : '0.15') + '" stroke="' + pCol + '" stroke-width="1.4" stroke-dasharray="3,2"/>');
-        out.push('</g>');
-        exonBoxes.push({ gStart: ex.start, gEnd: ex.end, pxL: pxL, pxR: pxR, yTop: yRectTop });
-        return;
+    var exon_boxes = [];
+    var ext_boxes = [];
+
+    for (var ei = 0; ei < x_of.visExons.length; ei++) {
+      var exon = x_of.visExons[ei];
+      var raw_x1 = x_of(exon.start);
+      var raw_x2 = x_of(exon.end);
+      var px_left = Math.max(x_left, Math.min(raw_x1, raw_x2));
+      var px_right = Math.max(px_left + 4, Math.min(x_right, Math.max(raw_x1, raw_x2)));
+
+      if (exon.pseudo) {
+        if (!is_alt && (exon.wt || 0) < 0.05) {
+          continue;
+        }
+        var pseudo_score = is_alt ? (exon.alt || 0) : (exon.wt || 0);
+        var pseudo_h = Math.max(0.28, Math.min(1.0, pseudo_score)) * EXON_H;
+        var y_pseudo_top = y_base - pseudo_h;
+        var pseudo_col = is_alt ? EXT_RED : '#718096';
+        var pseudo_tip = sai2_esc_html(
+          'Cryptic exon: ' + data.chrom + ':' + exon.start.toLocaleString() + '\u2013' + exon.end.toLocaleString()
+          + ' (+' + (exon.end - exon.start + 1) + ' bp, from ' + (exon.wt || 0).toFixed(2) + ' to ' + (exon.alt || 0).toFixed(2) + ')'
+        );
+        var pseudo_oid = sai2_esc_html(exon.oid || '');
+        svg_parts.push('<g class="sai2-arc-grp sai2-interactive" data-oids="' + pseudo_oid + '" data-tip="' + pseudo_tip + '">');
+        svg_parts.push('<rect x="' + px_left.toFixed(2) + '" y="' + y_pseudo_top.toFixed(2) + '" width="' + (px_right - px_left).toFixed(2) + '" height="' + pseudo_h.toFixed(2) + '" fill="' + pseudo_col + '" fill-opacity="' + (is_alt ? '0.24' : '0.15') + '" stroke="' + pseudo_col + '" stroke-width="1.3" stroke-dasharray="3,2"/>');
+        svg_parts.push('</g>');
+        exon_boxes.push({ gStart: exon.start, gEnd: exon.end, pxL: px_left, pxR: px_right, yTop: y_pseudo_top });
+        continue;
       }
 
-      // Fixed-height RefSeq exon block; qualitative skip cue activates only when a skipping outcome is selected/hovered
-      var skipAttr = (isAlt && ex.skippedBy && ex.skippedBy.length) ? (' data-skipped-by="' + sai2_esc_html(ex.skippedBy.join(',')) + '"') : '';
-      out.push('<rect class="sai2-canon-exon" x="' + pxL.toFixed(2) + '" y="' + yRectTop.toFixed(2) + '" width="' + (pxR - pxL).toFixed(2) + '" height="' + EXON_H + '" fill="' + baseCol + '" fill-opacity="0.80" stroke="' + baseCol + '" stroke-opacity="0" stroke-width="1.2"' + skipAttr + '/>');
-      exonBoxes.push({ gStart: ex.start, gEnd: ex.end, pxL: pxL, pxR: pxR, yTop: yRectTop });
+      // canonical RefSeq exon: full height in WT, junction-scaled in ALT only when skipped/lost
+      var ex_scale = (is_alt && exon.altScale !== undefined) ? exon.altScale : 1.0;
+      var ex_height = ex_scale * EXON_H;
+      var y_rect_top = y_base - ex_height;
+      var skip_attr = (is_alt && exon.skippedBy && exon.skippedBy.length) ? (' data-skipped-by="' + sai2_esc_html(exon.skippedBy.join(',')) + '"') : '';
+      svg_parts.push('<rect class="sai2-canon-exon" x="' + px_left.toFixed(2) + '" y="' + y_rect_top.toFixed(2) + '" width="' + (px_right - px_left).toFixed(2) + '" height="' + ex_height.toFixed(2) + '" fill="' + base_col + '" fill-opacity="0.80" stroke="' + base_col + '" stroke-opacity="0" stroke-width="1.2"' + skip_attr + '/>');
+      exon_boxes.push({ gStart: exon.start, gEnd: exon.end, pxL: px_left, pxR: px_right, yTop: y_rect_top });
 
-      if (isAlt && ex.exts && ex.exts.length) {
-        ex.exts.forEach(function(ext) {
-          if (ext.end < gMin || ext.start > gMax) return;
-          var gExtStart = (ext.start === ex.end + 1) ? ex.end : ext.start;
-          var gExtEnd = (ext.end === ex.start - 1) ? ex.start : ext.end;
-          var er1 = xOf(gExtStart), er2 = xOf(gExtEnd);
-          var eL = Math.max(x0, Math.min(er1, er2));
-          var eR = Math.max(eL + 3, Math.min(x1, Math.max(er1, er2)));
-          var eCol = ext.col || '#0f766e';
-          var eTip = sai2_esc_html('Exon ' + ex.num + ' extension (+' + ext.bp + ' bp): ' + C.chrom + ':' + ext.start.toLocaleString() + '\u2013' + ext.end.toLocaleString() + ' (MT ' + ext.score.toFixed(2) + ')');
-          out.push('<g class="sai2-arc-grp sai2-interactive" data-oids="' + sai2_esc_html(ext.oid || '') + '" data-tip="' + eTip + '">');
-          out.push('<rect x="' + eL.toFixed(2) + '" y="' + yRectTop.toFixed(2) + '" width="' + (eR - eL).toFixed(2) + '" height="' + EXON_H + '" fill="' + eCol + '" fill-opacity="0.28" stroke="' + eCol + '" stroke-width="1.3" stroke-dasharray="3,2"/>');
-          out.push('</g>');
-          extBoxes.push({ gStart: ext.start, gEnd: ext.end, pxL: eL, pxR: eR, yTop: yRectTop });
+      // light-red dashed exon extensions sorted widest-first so narrower extensions stay clickable on top
+      if (is_alt && exon.exts && exon.exts.length) {
+        var sorted_exts = exon.exts.slice().sort(function(a, b) {
+          return (b.bp || 0) - (a.bp || 0);
         });
+        for (var xi = 0; xi < sorted_exts.length; xi++) {
+          var ext = sorted_exts[xi];
+          if (ext.end < g_min || ext.start > g_max) {
+            continue;
+          }
+          var g_ext_start = (ext.start === exon.end + 1) ? exon.end : ext.start;
+          var g_ext_end = (ext.end === exon.start - 1) ? exon.start : ext.end;
+          var er1 = x_of(g_ext_start);
+          var er2 = x_of(g_ext_end);
+          var ext_left = Math.max(x_left, Math.min(er1, er2));
+          var ext_right = Math.max(ext_left + 3, Math.min(x_right, Math.max(er1, er2)));
+          var ext_h = Math.min(ex_height, Math.max(0.28, Math.min(1.0, ext.score || 0)) * EXON_H);
+          var y_ext_top = y_base - ext_h;
+          var ext_tip = sai2_esc_html(
+            'Exon ' + exon.num + ' extension (+' + ext.bp + ' bp): ' + data.chrom + ':' + ext.start.toLocaleString()
+            + '\u2013' + ext.end.toLocaleString() + ' (MT ' + (ext.score || 0).toFixed(2) + ')'
+          );
+          svg_parts.push('<g class="sai2-arc-grp sai2-interactive" data-oids="' + sai2_esc_html(ext.oid || '') + '" data-tip="' + ext_tip + '">');
+          svg_parts.push('<rect x="' + ext_left.toFixed(2) + '" y="' + y_ext_top.toFixed(2) + '" width="' + (ext_right - ext_left).toFixed(2) + '" height="' + ext_h.toFixed(2) + '" fill="' + EXT_RED + '" fill-opacity="0.22" stroke="' + EXT_RED + '" stroke-width="1.3" stroke-dasharray="3,2"/>');
+          svg_parts.push('</g>');
+          ext_boxes.push({ gStart: ext.start, gEnd: ext.end, pxL: ext_left, pxR: ext_right, yTop: y_ext_top, oid: ext.oid || '' });
+        }
       }
 
-      // Qualitative truncation ghost overlay (hidden in 'all' view; visible only when that truncation outcome is active)
-      if (isAlt && ex.truncs && ex.truncs.length) {
-        ex.truncs.forEach(function(tr) {
-          if (tr.end < gMin || tr.start > gMax) return;
-          var tr1 = xOf(tr.start), tr2 = xOf(tr.end);
-          var tL = Math.max(pxL, Math.min(tr1, tr2));
-          var tR = Math.min(pxR, Math.max(tr1, tr2));
-          if (tR - tL < 2) return;
-          var tTip = sai2_esc_html('Exon ' + ex.num + ' truncation (' + tr.bp + ' bp): ' + C.chrom + ':' + tr.start.toLocaleString() + '\u2013' + tr.end.toLocaleString());
-          out.push('<g class="sai2-only-active sai2-interactive" style="display:none;" data-oids="' + sai2_esc_html(tr.oid || '') + '" data-tip="' + tTip + '">');
-          out.push('<rect x="' + tL.toFixed(2) + '" y="' + yRectTop.toFixed(2) + '" width="' + (tR - tL).toFixed(2) + '" height="' + EXON_H + '" fill="#ffffff" fill-opacity="0.72" stroke="#0f766e" stroke-width="1.1" stroke-dasharray="3,2"/>');
-          out.push('</g>');
-        });
+      // qualitative truncation overlay (visible only when that truncation outcome is selected or hovered)
+      if (is_alt && exon.truncs && exon.truncs.length) {
+        for (var ti = 0; ti < exon.truncs.length; ti++) {
+          var tr = exon.truncs[ti];
+          if (tr.end < g_min || tr.start > g_max) {
+            continue;
+          }
+          var tr1 = x_of(tr.start);
+          var tr2 = x_of(tr.end);
+          var t_left = Math.max(px_left, Math.min(tr1, tr2));
+          var t_right = Math.min(px_right, Math.max(tr1, tr2));
+          if (t_right - t_left < 2) {
+            continue;
+          }
+          var tr_tip = sai2_esc_html(
+            'Exon ' + exon.num + ' truncation (' + tr.bp + ' bp): ' + data.chrom + ':' + tr.start.toLocaleString() + '\u2013' + tr.end.toLocaleString()
+          );
+          svg_parts.push('<g class="sai2-only-active sai2-interactive" style="display:none;" data-oids="' + sai2_esc_html(tr.oid || '') + '" data-tip="' + tr_tip + '">');
+          svg_parts.push('<rect x="' + t_left.toFixed(2) + '" y="' + y_rect_top.toFixed(2) + '" width="' + (t_right - t_left).toFixed(2) + '" height="' + ex_height.toFixed(2) + '" fill="#ffffff" fill-opacity="0.72" stroke="#0f766e" stroke-width="1.1" stroke-dasharray="3,2"/>');
+          svg_parts.push('</g>');
+        }
       }
-    });
-
-    // Snap splice junction endpoints flush to the upper corners of exon/extension rectangles
-    function resolve_corner_anchor(gPos, swNum) {
-      var rawX = xOf(gPos);
-      function snap_box(b) {
-        var w = Math.max(1, b.pxR - b.pxL);
-        var inset = Math.min(swNum * 0.5, w * 0.5);
-        var useRight = Math.abs(rawX - b.pxR) <= Math.abs(rawX - b.pxL);
-        return { x: useRight ? (b.pxR - inset) : (b.pxL + inset), y: b.yTop };
-      }
-      for (var i = 0; i < exonBoxes.length; i++) {
-        if (Math.abs(gPos - exonBoxes[i].gStart) <= 2 || Math.abs(gPos - exonBoxes[i].gEnd) <= 2) return snap_box(exonBoxes[i]);
-      }
-      for (var j = 0; j < extBoxes.length; j++) {
-        if (Math.abs(gPos - extBoxes[j].gStart) <= 2 || Math.abs(gPos - extBoxes[j].gEnd) <= 2) return snap_box(extBoxes[j]);
-      }
-      for (var k = 0; k < exonBoxes.length; k++) {
-        if (gPos > exonBoxes[k].gStart && gPos < exonBoxes[k].gEnd) return { x: Math.max(x0, Math.min(x1, rawX)), y: exonBoxes[k].yTop };
-      }
-      return { x: Math.max(x0, Math.min(x1, rawX)), y: yBase };
     }
 
-    var rawJxns = (isAlt ? C.altJxns : C.refJxns).filter(function(j) {
-      var lo = Math.min(j.d, j.a), hi = Math.max(j.d, j.a);
-      var isChanged = isAlt && !j.unmeasured && Math.abs(j.delta || 0) > 0.01;
-      return isChanged ? (hi >= gMin && lo <= gMax) : (lo >= gMin && hi <= gMax);
-    });
-    var jxns = assign_sai2_tiers(rawJxns);
-    var placedBoxes = [], labelQueue = [];
-
-    jxns.forEach(function(j) {
-      var isUnm = Boolean(j.unmeasured);
-      var isGhost = Boolean(j.lostGhost);
-      var scoreVal = isUnm ? 0.10 : (j.score || 0);
-      var swNum = isUnm ? 1.2 : (isGhost ? 1.5 : (1.3 + 2.6 * Math.pow(Math.max(0.05, scoreVal), 2.1)));
-      var sw = swNum.toFixed(2);
-      var aD = resolve_corner_anchor(j.d, swNum);
-      var aA = resolve_corner_anchor(j.a, swNum);
-      var pLeft = aD.x <= aA.x ? aD : aA;
-      var pRight = aD.x <= aA.x ? aA : aD;
-      var px1 = pLeft.x, y1 = pLeft.y, px2 = pRight.x, y2 = pRight.y;
-      if (px2 - px1 < 4) return;
-
-      // Cubic Bezier control y solved so midpoint B(0.5) hits apexY exactly: cy = (apexY - 0.125*(y1+y2)) / 0.75
-      var tier = j._tier || 0;
-      var tierHeights = [laneH * 0.56, laneH * 0.75, laneH * 0.93];
-      var apexY = isUnm
-        ? Math.min(Math.min(y1, y2) - 12, yBase - laneH * 0.44)
-        : Math.min(Math.min(y1, y2) - (13 + tier * 15), yBase - tierHeights[tier]);
-      var cy = (apexY - 0.125 * (y1 + y2)) / 0.75;
-      var col = isUnm ? '#94a3b8' : (isAlt ? (j.col || baseCol) : baseCol);
-      var dStr;
-      if (isUnm) {
-        dStr = ' \u2014 Not in Top-3 \u0394 (unscored in TSV)';
-      } else if (isAlt && j.delta !== undefined) {
-        dStr = ' (\u0394 ' + (j.delta >= 0 ? '+' : '') + j.delta.toFixed(2) + ', WT ' + j.ref.toFixed(2) + ' \u2192 MT ' + scoreVal.toFixed(2) + ')';
-      } else {
-        dStr = ' (WT ' + scoreVal.toFixed(2) + ')';
+    // snap splice junction endpoints flush to the upper corners of exon/extension rectangles
+    function resolve_corner_anchor(g_pos, sw_num, j_oid) {
+      var raw_x = x_of(g_pos);
+      function snap_box(box) {
+        var box_w = Math.max(1, box.pxR - box.pxL);
+        var inset = Math.min(sw_num * 0.5, box_w * 0.5);
+        var use_right = Math.abs(raw_x - box.pxR) <= Math.abs(raw_x - box.pxL);
+        return { x: use_right ? (box.pxR - inset) : (box.pxL + inset), y: box.yTop };
       }
-      var tip = sai2_esc_html(j.desc + ': ' + C.chrom + ':' + j.d.toLocaleString() + ' \u2192 ' + j.a.toLocaleString() + dStr);
-      var oidAttr = sai2_esc_html(j.oid || '');
-      var pathD = 'M ' + px1.toFixed(2) + ',' + y1.toFixed(2) + ' C ' + px1.toFixed(2) + ',' + cy.toFixed(2) + ' ' + px2.toFixed(2) + ',' + cy.toFixed(2) + ' ' + px2.toFixed(2) + ',' + y2.toFixed(2);
-      var grpCls = isGhost ? 'sai2-only-active sai2-interactive' : 'sai2-arc-grp sai2-interactive';
-      var dashAttr = (isUnm || isGhost) ? ' stroke-dasharray="4,3"' : '';
-      var opAttr = isUnm ? ' stroke-opacity="0.55"' : '';
-      var styleAttr = isGhost ? ' style="display:none;"' : '';
+      // 1) prefer extension box owned by this exact outcome ID (distance <= 1 bp)
+      if (j_oid) {
+        for (var a = 0; a < ext_boxes.length; a++) {
+          if (ext_boxes[a].oid === j_oid && (Math.abs(g_pos - ext_boxes[a].gStart) <= 1 || Math.abs(g_pos - ext_boxes[a].gEnd) <= 1)) {
+            return snap_box(ext_boxes[a]);
+          }
+        }
+      }
+      // 2) canonical or pseudo-exon boundary (STAR intron anchor is always 1 bp outside exon edge)
+      for (var b = 0; b < exon_boxes.length; b++) {
+        if (Math.abs(g_pos - exon_boxes[b].gStart) <= 1 || Math.abs(g_pos - exon_boxes[b].gEnd) <= 1) {
+          return snap_box(exon_boxes[b]);
+        }
+      }
+      // 3) any other extension boundary within 1 bp
+      for (var c = 0; c < ext_boxes.length; c++) {
+        if (Math.abs(g_pos - ext_boxes[c].gStart) <= 1 || Math.abs(g_pos - ext_boxes[c].gEnd) <= 1) {
+          return snap_box(ext_boxes[c]);
+        }
+      }
+      // 4) intra-exonic cryptic site sits on top edge of its host exon
+      for (var d = 0; d < exon_boxes.length; d++) {
+        if (g_pos > exon_boxes[d].gStart && g_pos < exon_boxes[d].gEnd) {
+          return { x: Math.max(x_left, Math.min(x_right, raw_x)), y: exon_boxes[d].yTop };
+        }
+      }
+      return { x: Math.max(x_left, Math.min(x_right, raw_x)), y: y_base };
+    }
 
-      out.push('<g class="' + grpCls + '"' + styleAttr + ' data-oids="' + oidAttr + '" data-tip="' + tip + '">');
-      out.push('<path d="' + pathD + '" fill="none" stroke="transparent" stroke-width="10"/>');
-      out.push('<path d="' + pathD + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '"' + dashAttr + opAttr + '/>');
-      out.push('</g>');
+    var track_jxns = is_alt ? data.altJxns : data.refJxns;
+    var raw_jxns = [];
+    for (var ji = 0; ji < track_jxns.length; ji++) {
+      var cand_j = track_jxns[ji];
+      var lo = Math.min(cand_j.d, cand_j.a);
+      var hi = Math.max(cand_j.d, cand_j.a);
+      var is_changed = is_alt && !cand_j.unmeasured && Math.abs(cand_j.delta || 0) > 0.01;
+      if (is_changed ? (hi >= g_min && lo <= g_max) : (lo >= g_min && hi <= g_max)) {
+        raw_jxns.push(cand_j);
+      }
+    }
 
-      // Never print numeric score badges on unmeasured RefSeq context arcs
-      if (isUnm) return;
-      var isChanged = isAlt && Math.abs(j.delta || 0) > 0.01;
-      if (!isChanged && !isGhost && (px2 - px1) < 44) return;
+    var jxns = assign_sai2_tiers(raw_jxns);
+    var placed_boxes = [];
+    var label_queue = [];
 
-      var cands = [j.tPref || 0.50, 0.50, 0.35, 0.65, 0.26, 0.74];
+    for (var k = 0; k < jxns.length; k++) {
+      var jxn = jxns[k];
+      var is_unm = Boolean(jxn.unmeasured);
+      var is_ghost = Boolean(jxn.lostGhost);
+      var score_val = is_unm ? 0.10 : (jxn.score || 0);
+      var sw_num = is_unm ? 1.2 : (is_ghost ? 1.5 : (1.3 + 2.6 * Math.pow(Math.max(0.05, score_val), 2.1)));
+      var sw_str = sw_num.toFixed(2);
+      var anc_d = resolve_corner_anchor(jxn.d, sw_num, jxn.oid);
+      var anc_a = resolve_corner_anchor(jxn.a, sw_num, jxn.oid);
+      var p_left = anc_d.x <= anc_a.x ? anc_d : anc_a;
+      var p_right = anc_d.x <= anc_a.x ? anc_a : anc_d;
+      var px1 = p_left.x;
+      var y1 = p_left.y;
+      var px2 = p_right.x;
+      var y2 = p_right.y;
+      if (px2 - px1 < 4) {
+        continue;
+      }
+
+      // cubic Bezier control y solved so midpoint B(0.5) hits apex_y exactly: cy = (apex_y - 0.125*(y1+y2)) / 0.75
+      var tier = jxn._tier || 0;
+      var tier_heights = [lane_h * 0.56, lane_h * 0.72, lane_h * 0.86];
+      var apex_y;
+      if (is_unm) {
+        apex_y = Math.min(Math.min(y1, y2) - 11, y_base - lane_h * 0.46);
+      }
+      else {
+        apex_y = Math.min(Math.min(y1, y2) - (14 + tier * 13), y_base - tier_heights[tier]);
+      }
+      // prevent high tier-2 arcs from touching the track title
+      apex_y = Math.max(y_top + 16, apex_y);
+      var cy = (apex_y - 0.125 * (y1 + y2)) / 0.75;
+      var col = is_unm ? '#94a3b8' : (is_alt ? (jxn.col || base_col) : base_col);
+
+      var delta_txt;
+      if (is_unm) {
+        delta_txt = ' \u2014 Not in Top-3 \u0394 (unscored in TSV)';
+      }
+      else if (is_alt && jxn.delta !== undefined) {
+        delta_txt = ' (\u0394 ' + (jxn.delta >= 0 ? '+' : '') + jxn.delta.toFixed(2) + ', from ' + jxn.ref.toFixed(2) + ' to ' + score_val.toFixed(2) + ')';
+      }
+      else {
+        delta_txt = ' (WT ' + score_val.toFixed(2) + ')';
+      }
+      var tip = sai2_esc_html(jxn.desc + ': ' + data.chrom + ':' + jxn.d.toLocaleString() + ' \u2192 ' + jxn.a.toLocaleString() + delta_txt);
+      var oid_attr = sai2_esc_html(jxn.oid || '');
+      var path_d = 'M ' + px1.toFixed(2) + ',' + y1.toFixed(2) + ' C ' + px1.toFixed(2) + ',' + cy.toFixed(2) + ' ' + px2.toFixed(2) + ',' + cy.toFixed(2) + ' ' + px2.toFixed(2) + ',' + y2.toFixed(2);
+      var grp_cls = is_ghost ? 'sai2-only-active sai2-interactive' : 'sai2-arc-grp sai2-interactive';
+      var dash_attr = (is_unm || is_ghost) ? ' stroke-dasharray="4,3"' : '';
+      var op_attr = is_unm ? ' stroke-opacity="0.55"' : '';
+      var style_attr = is_ghost ? ' style="display:none;"' : '';
+
+      svg_parts.push('<g class="' + grp_cls + '"' + style_attr + ' data-oids="' + oid_attr + '" data-tip="' + tip + '">');
+      svg_parts.push('<path d="' + path_d + '" fill="none" stroke="transparent" stroke-width="10"/>');
+      svg_parts.push('<path d="' + path_d + '" fill="none" stroke="' + col + '" stroke-width="' + sw_str + '"' + dash_attr + op_attr + '/>');
+      svg_parts.push('</g>');
+
+      // never print numeric score badges on unmeasured RefSeq context arcs
+      if (is_unm) {
+        continue;
+      }
+      var is_changed_arc = is_alt && Math.abs(jxn.delta || 0) > 0.01;
+      if (!is_changed_arc && !is_ghost && (px2 - px1) < 44) {
+        continue;
+      }
+
+      var t_cands = [jxn.tPref || 0.50, 0.50, 0.35, 0.65, 0.26, 0.74];
       var chosen = null;
-      for (var c = 0; c < cands.length; c++) {
-        var pt = sai2_bezier_pt(px1, y1, px1, cy, px2, cy, px2, y2, cands[c]);
+      for (var tc = 0; tc < t_cands.length; tc++) {
+        var pt = sai2_bezier_pt(px1, y1, px1, cy, px2, cy, px2, y2, t_cands[tc]);
         var box = { x1: pt.x - 16, y1: pt.y - 8, x2: pt.x + 16, y2: pt.y + 8, cx: pt.x, cy: pt.y };
-        if (!placedBoxes.some(function(b) { return sai2_boxes_overlap(box, b); })) {
+        var overlaps = false;
+        for (var pb = 0; pb < placed_boxes.length; pb++) {
+          if (sai2_boxes_overlap(box, placed_boxes[pb])) {
+            overlaps = true;
+            break;
+          }
+        }
+        if (!overlaps) {
           chosen = box;
           break;
         }
       }
       if (chosen) {
-        if (!isGhost) placedBoxes.push(chosen);
-        labelQueue.push({ box: chosen, col: col, txt: scoreVal.toFixed(2), oid: oidAttr, tip: tip, ghost: isGhost });
+        if (!is_ghost) {
+          placed_boxes.push(chosen);
+        }
+        label_queue.push({ box: chosen, col: col, txt: score_val.toFixed(2), oid: oid_attr, tip: tip, ghost: is_ghost });
       }
-    });
+    }
 
-    labelQueue.forEach(function(item) {
-      var b = item.box;
-      var cls = item.ghost ? 'sai2-only-active sai2-interactive' : 'sai2-arc-grp sai2-interactive';
-      var st = item.ghost ? ' style="display:none;"' : '';
-      out.push('<g class="' + cls + '"' + st + ' data-oids="' + item.oid + '" data-tip="' + item.tip + '">');
-      out.push('<rect x="' + (b.cx - 15).toFixed(1) + '" y="' + (b.cy - 7.5).toFixed(1) + '" width="30" height="15" rx="2" fill="#ffffff" fill-opacity="0.96"/>');
-      out.push('<text x="' + b.cx.toFixed(1) + '" y="' + (b.cy + 3.5).toFixed(1) + '" text-anchor="middle" font-family="Arial,sans-serif" font-size="10.5" font-weight="700" fill="' + item.col + '">' + item.txt + '</text>');
-      out.push('</g>');
-    });
+    for (var li = 0; li < label_queue.length; li++) {
+      var lbl = label_queue[li];
+      var box_l = lbl.box;
+      var lbl_cls = lbl.ghost ? 'sai2-only-active sai2-interactive' : 'sai2-arc-grp sai2-interactive';
+      var lbl_style = lbl.ghost ? ' style="display:none;"' : '';
+      svg_parts.push('<g class="' + lbl_cls + '"' + lbl_style + ' data-oids="' + lbl.oid + '" data-tip="' + lbl.tip + '">');
+      svg_parts.push('<rect x="' + (box_l.cx - 15).toFixed(1) + '" y="' + (box_l.cy - 7.5).toFixed(1) + '" width="30" height="15" rx="2" fill="#ffffff" fill-opacity="0.96"/>');
+      svg_parts.push('<text x="' + box_l.cx.toFixed(1) + '" y="' + (box_l.cy + 3.5).toFixed(1) + '" text-anchor="middle" font-family="Arial,sans-serif" font-size="10.5" font-weight="700" fill="' + lbl.col + '">' + lbl.txt + '</text>');
+      svg_parts.push('</g>');
+    }
   }
 
   draw_track(116, 88, true);
   draw_track(216, 84, false);
 
   // 1D Sites (ALT) track: strict 0.0-1.0 Y-axis for real TSV 1D scores only
-  var sBase = 278, sH = 42;
-  out.push('<line x1="' + x0 + '" y1="' + (sBase - sH) + '" x2="' + x0 + '" y2="' + sBase + '" stroke="#333333" stroke-width="1" shape-rendering="crispEdges"/>');
-  out.push('<line x1="' + x0 + '" y1="' + sBase + '" x2="' + x1 + '" y2="' + sBase + '" stroke="#bbbbbb" stroke-width="1" shape-rendering="crispEdges"/>');
-  [0.0, 0.5, 1.0].forEach(function(v) {
-    var ty = sBase - v * sH;
-    out.push('<line x1="' + (x0 - 4) + '" y1="' + ty.toFixed(1) + '" x2="' + x0 + '" y2="' + ty.toFixed(1) + '" stroke="#333333" stroke-width="1"/>');
-    out.push('<text x="' + (x0 - 7) + '" y="' + (ty + 3.5).toFixed(1) + '" text-anchor="end" font-family="Arial,sans-serif" font-size="10" fill="#444444">' + v.toFixed(1) + '</text>');
-  });
-  out.push('<text x="' + (x0 + 8) + '" y="' + (sBase - sH + 9) + '" font-family="Arial,sans-serif" font-size="11" font-weight="700" fill="#333333">1D Sites (ALT)</text>');
-  out.push('<line x1="' + (x1 - 196) + '" y1="' + (sBase - sH + 5) + '" x2="' + (x1 - 184) + '" y2="' + (sBase - sH + 5) + '" stroke="#15803d" stroke-width="2"/><text x="' + (x1 - 180) + '" y="' + (sBase - sH + 9) + '" font-family="Arial,sans-serif" font-size="10.5" fill="#333333">Donor</text>');
-  out.push('<line x1="' + (x1 - 134) + '" y1="' + (sBase - sH + 5) + '" x2="' + (x1 - 122) + '" y2="' + (sBase - sH + 5) + '" stroke="#b91c1c" stroke-width="2"/><text x="' + (x1 - 118) + '" y="' + (sBase - sH + 9) + '" font-family="Arial,sans-serif" font-size="10.5" fill="#333333">Acceptor</text>');
-  out.push('<line x1="' + (x1 - 56) + '" y1="' + (sBase - sH + 5) + '" x2="' + (x1 - 44) + '" y2="' + (sBase - sH + 5) + '" stroke="#555555" stroke-width="1.6" stroke-dasharray="2.5,2"/><text x="' + (x1 - 40) + '" y="' + (sBase - sH + 9) + '" font-family="Arial,sans-serif" font-size="10.5" fill="#555555">WT</text>');
+  var s_base = 278;
+  var s_height = 42;
+  svg_parts.push('<line x1="' + x_left + '" y1="' + (s_base - s_height) + '" x2="' + x_left + '" y2="' + s_base + '" stroke="#333333" stroke-width="1" shape-rendering="crispEdges"/>');
+  svg_parts.push('<line x1="' + x_left + '" y1="' + s_base + '" x2="' + x_right + '" y2="' + s_base + '" stroke="#bbbbbb" stroke-width="1" shape-rendering="crispEdges"/>');
+  var ticks_1d = [0.0, 0.5, 1.0];
+  for (var tk = 0; tk < ticks_1d.length; tk++) {
+    var tick_y = s_base - ticks_1d[tk] * s_height;
+    svg_parts.push('<line x1="' + (x_left - 4) + '" y1="' + tick_y.toFixed(1) + '" x2="' + x_left + '" y2="' + tick_y.toFixed(1) + '" stroke="#333333" stroke-width="1"/>');
+    svg_parts.push('<text x="' + (x_left - 7) + '" y="' + (tick_y + 3.5).toFixed(1) + '" text-anchor="end" font-family="Arial,sans-serif" font-size="10" fill="#444444">' + ticks_1d[tk].toFixed(1) + '</text>');
+  }
+  svg_parts.push('<text x="' + (x_left + 8) + '" y="' + (s_base - s_height + 9) + '" font-family="Arial,sans-serif" font-size="11" font-weight="700" fill="#333333">1D Sites (ALT)</text>');
+  svg_parts.push('<line x1="' + (x_right - 196) + '" y1="' + (s_base - s_height + 5) + '" x2="' + (x_right - 184) + '" y2="' + (s_base - s_height + 5) + '" stroke="#15803d" stroke-width="2"/><text x="' + (x_right - 180) + '" y="' + (s_base - s_height + 9) + '" font-family="Arial,sans-serif" font-size="10.5" fill="#333333">Donor</text>');
+  svg_parts.push('<line x1="' + (x_right - 134) + '" y1="' + (s_base - s_height + 5) + '" x2="' + (x_right - 122) + '" y2="' + (s_base - s_height + 5) + '" stroke="#b91c1c" stroke-width="2"/><text x="' + (x_right - 118) + '" y="' + (s_base - s_height + 9) + '" font-family="Arial,sans-serif" font-size="10.5" fill="#333333">Acceptor</text>');
+  svg_parts.push('<line x1="' + (x_right - 56) + '" y1="' + (s_base - s_height + 5) + '" x2="' + (x_right - 44) + '" y2="' + (s_base - s_height + 5) + '" stroke="#555555" stroke-width="1.6" stroke-dasharray="2.5,2"/><text x="' + (x_right - 40) + '" y="' + (s_base - s_height + 9) + '" font-family="Arial,sans-serif" font-size="10.5" fill="#555555">WT</text>');
 
-  C.sites1D.filter(function(s) { return s.pos >= gMin && s.pos <= gMax; }).forEach(function(s) {
-    var sx = xOf(s.pos);
-    var oidsAttr = sai2_esc_html((s.oids || []).join(','));
-    if (s.unmeasured) {
-      // Unscored canonical RefSeq boundary: tiny neutral tick below 0.0 (never a fake score bar)
-      var uName = s.type === 'don' ? "Canonical 5'ss" : "Canonical 3'ss";
-      var uTip = sai2_esc_html(uName + ' (Exon ' + s.exon + ', ' + C.chrom + ':' + s.pos.toLocaleString() + ') \u2014 Not in Top-3 1D \u0394 (unscored in TSV)');
-      out.push('<g class="sai2-arc-grp sai2-interactive" data-oids="' + oidsAttr + '" data-tip="' + uTip + '">');
-      out.push('<rect x="' + (sx - 5).toFixed(1) + '" y="' + (sBase - 2) + '" width="10" height="10" fill="transparent"/>');
-      out.push('<line x1="' + sx.toFixed(1) + '" y1="' + sBase + '" x2="' + sx.toFixed(1) + '" y2="' + (sBase + 4.5) + '" stroke="#94a3b8" stroke-width="1.6"/>');
-      out.push('</g>');
-      return;
+  for (var si = 0; si < data.sites1D.length; si++) {
+    var site = data.sites1D[si];
+    if (site.pos < g_min || site.pos > g_max) {
+      continue;
+    }
+    var sx = x_of(site.pos);
+    var oids_attr = sai2_esc_html((site.oids || []).join(','));
+    if (site.unmeasured) {
+      // unscored canonical RefSeq boundary: tiny neutral tick below 0.0 (never a fake score bar)
+      var unm_name = site.type === 'don' ? "Canonical 5'ss" : "Canonical 3'ss";
+      var unm_tip = sai2_esc_html(unm_name + ' (Exon ' + site.exon + ', ' + data.chrom + ':' + site.pos.toLocaleString() + ') \u2014 Not in Top-3 1D \u0394 (unscored in TSV)');
+      svg_parts.push('<g class="sai2-arc-grp sai2-interactive" data-oids="' + oids_attr + '" data-tip="' + unm_tip + '">');
+      svg_parts.push('<rect x="' + (sx - 5).toFixed(1) + '" y="' + (s_base - 2) + '" width="10" height="10" fill="transparent"/>');
+      svg_parts.push('<line x1="' + sx.toFixed(1) + '" y1="' + s_base + '" x2="' + sx.toFixed(1) + '" y2="' + (s_base + 4.5) + '" stroke="#94a3b8" stroke-width="1.6"/>');
+      svg_parts.push('</g>');
+      continue;
     }
 
-    var col = s.type === 'don' ? '#15803d' : '#b91c1c';
-    var name = s.type === 'don' ? "Donor 5'ss" : "Acceptor 3'ss";
-    var d = s.alt - s.ref;
-    var tip = sai2_esc_html('1D ' + name + ' (' + C.chrom + ':' + s.pos.toLocaleString() + ') \u2014 WT ' + s.ref.toFixed(2) + ' \u2192 MT ' + s.alt.toFixed(2) + ' (\u0394 ' + (d >= 0 ? '+' : '') + d.toFixed(2) + ')');
-    out.push('<g class="sai2-arc-grp sai2-interactive" data-oids="' + oidsAttr + '" data-tip="' + tip + '">');
-    out.push('<rect x="' + (sx - 6).toFixed(1) + '" y="' + (sBase - sH) + '" width="12" height="' + (sH + 4) + '" fill="transparent"/>');
-    if (Math.abs(d) >= 0.05) {
-      var wx = s.alt >= 0.03 ? (sx - 2.5) : sx;
-      var wy = sBase - s.ref * sH;
-      out.push('<line x1="' + wx.toFixed(1) + '" y1="' + sBase + '" x2="' + wx.toFixed(1) + '" y2="' + wy.toFixed(1) + '" stroke="' + col + '" stroke-opacity="0.65" stroke-width="1.6" stroke-dasharray="2.5,2"/>');
-      out.push('<line x1="' + (wx - 2.2).toFixed(1) + '" y1="' + wy.toFixed(1) + '" x2="' + (wx + 2.2).toFixed(1) + '" y2="' + wy.toFixed(1) + '" stroke="' + col + '" stroke-opacity="0.75" stroke-width="1.4"/>');
+    var site_col = site.type === 'don' ? '#15803d' : '#b91c1c';
+    var site_name = site.type === 'don' ? "Donor 5'ss" : "Acceptor 3'ss";
+    var delta_val = site.alt - site.ref;
+    var site_tip = sai2_esc_html(
+      '1D ' + site_name + ' (' + data.chrom + ':' + site.pos.toLocaleString() + ') \u2014 from '
+      + site.ref.toFixed(2) + ' to ' + site.alt.toFixed(2) + ' (\u0394 ' + (delta_val >= 0 ? '+' : '') + delta_val.toFixed(2) + ')'
+    );
+    svg_parts.push('<g class="sai2-arc-grp sai2-interactive" data-oids="' + oids_attr + '" data-tip="' + site_tip + '">');
+    svg_parts.push('<rect x="' + (sx - 6).toFixed(1) + '" y="' + (s_base - s_height) + '" width="12" height="' + (s_height + 4) + '" fill="transparent"/>');
+    if (Math.abs(delta_val) >= 0.05) {
+      var wt_x = site.alt >= 0.03 ? (sx - 2.5) : sx;
+      var wt_y = s_base - site.ref * s_height;
+      svg_parts.push('<line x1="' + wt_x.toFixed(1) + '" y1="' + s_base + '" x2="' + wt_x.toFixed(1) + '" y2="' + wt_y.toFixed(1) + '" stroke="' + site_col + '" stroke-opacity="0.65" stroke-width="1.6" stroke-dasharray="2.5,2"/>');
+      svg_parts.push('<line x1="' + (wt_x - 2.2).toFixed(1) + '" y1="' + wt_y.toFixed(1) + '" x2="' + (wt_x + 2.2).toFixed(1) + '" y2="' + wt_y.toFixed(1) + '" stroke="' + site_col + '" stroke-opacity="0.75" stroke-width="1.4"/>');
     }
-    if (s.alt >= 0.03) {
-      out.push('<line x1="' + sx.toFixed(1) + '" y1="' + sBase + '" x2="' + sx.toFixed(1) + '" y2="' + (sBase - s.alt * sH).toFixed(1) + '" stroke="' + col + '" stroke-width="2.2"/>');
-    } else if (d <= -0.05) {
-      // Hollow circle at 0.0 makes complete splice-site loss unmistakable
-      out.push('<circle cx="' + sx.toFixed(1) + '" cy="' + (sBase - 2).toFixed(1) + '" r="2.6" fill="#ffffff" stroke="' + col + '" stroke-width="1.6"/>');
+    if (site.alt >= 0.03) {
+      svg_parts.push('<line x1="' + sx.toFixed(1) + '" y1="' + s_base + '" x2="' + sx.toFixed(1) + '" y2="' + (s_base - site.alt * s_height).toFixed(1) + '" stroke="' + site_col + '" stroke-width="2.2"/>');
     }
-    out.push('</g>');
-  });
-
-  // Bottom RefSeq gene model track
-  var gY = 308;
-  if (xOf.visExons.length) {
-    var gxs = [];
-    xOf.visExons.forEach(function(e) {
-      gxs.push(Math.max(x0, Math.min(x1, xOf(e.start))), Math.max(x0, Math.min(x1, xOf(e.end))));
-    });
-    var gxMin = Math.min.apply(null, gxs), gxMax = Math.max.apply(null, gxs);
-    out.push('<line x1="' + gxMin.toFixed(1) + '" y1="' + gY + '" x2="' + gxMax.toFixed(1) + '" y2="' + gY + '" stroke="#1e293b" stroke-width="1.4"/>');
-
-    var breakLabels = [];
-    if (compressed && xOf.segs && xOf.visExons.length <= 6) {
-      xOf.segs.forEach(function(sg) {
-        if (sg.comp && sg.bp > 900) {
-          var mx = xOf((sg.s + sg.e) / 2);
-          if (mx > gxMin + 34 && mx < gxMax - 34) breakLabels.push({ mx: mx, kb: (sg.bp / 1000).toFixed(1) });
-        }
-      });
+    else if (delta_val <= -0.05) {
+      // hollow circle at 0.0 makes complete splice-site loss unmistakable
+      svg_parts.push('<circle cx="' + sx.toFixed(1) + '" cy="' + (s_base - 2).toFixed(1) + '" r="2.6" fill="#ffffff" stroke="' + site_col + '" stroke-width="1.6"/>');
     }
-    var dir = (C.strand === '-' && !xOf.flipped) ? -1 : 1;
-    for (var cx = gxMin + 26; cx < gxMax - 22; cx += 46) {
-      var inEx = xOf.visExons.some(function(e) {
-        var a = Math.min(xOf(e.start), xOf(e.end)), b = Math.max(xOf(e.start), xOf(e.end));
-        return cx >= a - 6 && cx <= b + 6;
-      });
-      var nearBreak = breakLabels.some(function(bl) { return Math.abs(cx - bl.mx) < 38; });
-      if (!inEx && !nearBreak) {
-        out.push('<polyline points="' + (cx - 3.5 * dir).toFixed(1) + ',' + (gY - 3) + ' ' + cx.toFixed(1) + ',' + gY + ' ' + (cx - 3.5 * dir).toFixed(1) + ',' + (gY + 3) + '" fill="none" stroke="#475569" stroke-width="1.2"/>');
-      }
-    }
-    breakLabels.forEach(function(bl) {
-      out.push('<rect x="' + (bl.mx - 27).toFixed(1) + '" y="' + (gY - 7) + '" width="54" height="14" fill="#ffffff"/>');
-      out.push('<text x="' + bl.mx.toFixed(1) + '" y="' + (gY + 3.5) + '" text-anchor="middle" font-family="Consolas,monospace" font-size="10" fill="#666666">// ' + bl.kb + 'kb</text>');
-    });
-    var compactEx = xOf.visExons.length > 6;
-    xOf.visExons.forEach(function(ex) {
-      var px1 = Math.max(x0, Math.min(xOf(ex.start), xOf(ex.end)));
-      var px2 = Math.min(x1, Math.max(xOf(ex.start), xOf(ex.end)));
-      var w = Math.max(6, px2 - px1);
-      if (ex.pseudo) {
-        var pCol = ex.col || '#c53030';
-        out.push('<g class="sai2-arc-grp" data-oids="' + sai2_esc_html(ex.oid || '') + '">');
-        out.push('<rect x="' + px1.toFixed(1) + '" y="' + (gY - 6) + '" width="' + w.toFixed(1) + '" height="12" fill="#fff5f5" stroke="' + pCol + '" stroke-width="1.4" stroke-dasharray="3,2"/>');
-        out.push('<text x="' + ((px1 + px2) / 2).toFixed(1) + '" y="' + (gY + 21) + '" text-anchor="middle" font-family="Arial,sans-serif" font-size="10.5" font-weight="700" fill="' + pCol + '">Pseudo-exon</text>');
-        out.push('</g>');
-      } else {
-        var eh = ex.cds ? 13 : 7;
-        out.push('<rect x="' + px1.toFixed(1) + '" y="' + (gY - eh / 2).toFixed(1) + '" width="' + w.toFixed(1) + '" height="' + eh + '" fill="#1e293b"/>');
-        out.push('<text x="' + ((px1 + px2) / 2).toFixed(1) + '" y="' + (gY + 21) + '" text-anchor="middle" font-family="Arial,sans-serif" font-size="' + (compactEx ? 10 : 11) + '" fill="#222222">' + (compactEx ? ('Ex' + ex.num) : ('Exon ' + ex.num)) + '</text>');
-      }
-    });
+    svg_parts.push('</g>');
   }
 
-  svg.innerHTML = out.join('');
+  // bottom RefSeq gene model track
+  var gene_y = 308;
+  if (x_of.visExons.length) {
+    var gene_xs = [];
+    for (var gi = 0; gi < x_of.visExons.length; gi++) {
+      gene_xs.push(Math.max(x_left, Math.min(x_right, x_of(x_of.visExons[gi].start))));
+      gene_xs.push(Math.max(x_left, Math.min(x_right, x_of(x_of.visExons[gi].end))));
+    }
+    var gx_min = Math.min.apply(null, gene_xs);
+    var gx_max = Math.max.apply(null, gene_xs);
+    svg_parts.push('<line x1="' + gx_min.toFixed(1) + '" y1="' + gene_y + '" x2="' + gx_max.toFixed(1) + '" y2="' + gene_y + '" stroke="#1e293b" stroke-width="1.4"/>');
+
+    var break_labels = [];
+    if (is_compressed && x_of.segs && x_of.visExons.length <= 6) {
+      for (var bi = 0; bi < x_of.segs.length; bi++) {
+        var sg = x_of.segs[bi];
+        if (sg.comp && sg.bp > 900) {
+          var mid_x = x_of((sg.s + sg.e) / 2);
+          if (mid_x > gx_min + 34 && mid_x < gx_max - 34) {
+            break_labels.push({ mx: mid_x, kb: (sg.bp / 1000).toFixed(1) });
+          }
+        }
+      }
+    }
+
+    var dir = (data.strand === '-' && !x_of.flipped) ? -1 : 1;
+    for (var cx = gx_min + 26; cx < gx_max - 22; cx += 46) {
+      var inside_exon = false;
+      for (var ce = 0; ce < x_of.visExons.length; ce++) {
+        var ea = Math.min(x_of(x_of.visExons[ce].start), x_of(x_of.visExons[ce].end));
+        var eb = Math.max(x_of(x_of.visExons[ce].start), x_of(x_of.visExons[ce].end));
+        if (cx >= ea - 6 && cx <= eb + 6) {
+          inside_exon = true;
+          break;
+        }
+      }
+      var near_break = false;
+      for (var br = 0; br < break_labels.length; br++) {
+        if (Math.abs(cx - break_labels[br].mx) < 38) {
+          near_break = true;
+          break;
+        }
+      }
+      if (!inside_exon && !near_break) {
+        svg_parts.push('<polyline points="' + (cx - 3.5 * dir).toFixed(1) + ',' + (gene_y - 3) + ' ' + cx.toFixed(1) + ',' + gene_y + ' ' + (cx - 3.5 * dir).toFixed(1) + ',' + (gene_y + 3) + '" fill="none" stroke="#475569" stroke-width="1.2"/>');
+      }
+    }
+
+    for (var bl_i = 0; bl_i < break_labels.length; bl_i++) {
+      var bl = break_labels[bl_i];
+      svg_parts.push('<rect x="' + (bl.mx - 27).toFixed(1) + '" y="' + (gene_y - 7) + '" width="54" height="14" fill="#ffffff"/>');
+      svg_parts.push('<text x="' + bl.mx.toFixed(1) + '" y="' + (gene_y + 3.5) + '" text-anchor="middle" font-family="Consolas,monospace" font-size="10" fill="#666666">// ' + bl.kb + 'kb</text>');
+    }
+
+    var compact_ex = x_of.visExons.length > 6;
+    for (var ge = 0; ge < x_of.visExons.length; ge++) {
+      var g_exon = x_of.visExons[ge];
+      var gx1 = Math.max(x_left, Math.min(x_of(g_exon.start), x_of(g_exon.end)));
+      var gx2 = Math.min(x_right, Math.max(x_of(g_exon.start), x_of(g_exon.end)));
+      var gw = Math.max(6, gx2 - gx1);
+      if (g_exon.pseudo) {
+        svg_parts.push('<g class="sai2-arc-grp" data-oids="' + sai2_esc_html(g_exon.oid || '') + '">');
+        svg_parts.push('<rect x="' + gx1.toFixed(1) + '" y="' + (gene_y - 6) + '" width="' + gw.toFixed(1) + '" height="12" fill="#fff5f5" stroke="' + EXT_RED + '" stroke-width="1.4" stroke-dasharray="3,2"/>');
+        svg_parts.push('<text x="' + ((gx1 + gx2) / 2).toFixed(1) + '" y="' + (gene_y + 21) + '" text-anchor="middle" font-family="Arial,sans-serif" font-size="10.5" font-weight="700" fill="' + EXT_RED + '">Pseudo-exon</text>');
+        svg_parts.push('</g>');
+      }
+      else {
+        var eh = g_exon.cds ? 13 : 7;
+        svg_parts.push('<rect x="' + gx1.toFixed(1) + '" y="' + (gene_y - eh / 2).toFixed(1) + '" width="' + gw.toFixed(1) + '" height="' + eh + '" fill="#1e293b"/>');
+        svg_parts.push('<text x="' + ((gx1 + gx2) / 2).toFixed(1) + '" y="' + (gene_y + 21) + '" text-anchor="middle" font-family="Arial,sans-serif" font-size="' + (compact_ex ? 10 : 11) + '" fill="#222222">' + (compact_ex ? ('Ex' + g_exon.num) : ('Exon ' + g_exon.num)) + '</text>');
+      }
+    }
+  }
+
+  svg.innerHTML = svg_parts.join('');
   apply_sai2_outcome_opacity();
   update_sai2_default_readout();
 
-  var tipEl = document.getElementById('sai2_hover_tip');
+  // attach hover tooltips and cross-highlighting to interactive arcs, extensions, and 1D sites
+  var tip_el = document.getElementById('sai2_hover_tip');
   var readout = document.getElementById('sai2_readout_left');
-  svg.querySelectorAll('.sai2-interactive').forEach(function(el) {
-    el.addEventListener('mouseenter', function() {
-      tipEl.textContent = el.dataset.tip;
-      tipEl.style.display = 'block';
-      if (readout) readout.textContent = el.dataset.tip;
-      if (el.dataset.oids) {
-        var oids = el.dataset.oids.split(',');
-        if (sai2_state.filterOid === 'all' || oids.indexOf(sai2_state.filterOid) === -1) {
-          if (oids[0]) { sai2_state.hoverOid = oids[0]; apply_sai2_outcome_opacity(); }
+  var interactive_nodes = svg.querySelectorAll('.sai2-interactive');
+  for (var ni = 0; ni < interactive_nodes.length; ni++) {
+    (function(el) {
+      el.addEventListener('mouseenter', function() {
+        tip_el.textContent = el.dataset.tip;
+        tip_el.style.display = 'block';
+        if (readout) {
+          readout.textContent = el.dataset.tip;
         }
-      }
-    });
-    el.addEventListener('mousemove', function(ev) {
-      var r = svg.parentElement.getBoundingClientRect();
-      tipEl.style.left = Math.max(6, Math.min(r.width - 320, ev.clientX - r.left + 12)) + 'px';
-      tipEl.style.top = Math.max(4, ev.clientY - r.top - 36) + 'px';
-    });
-    el.addEventListener('mouseleave', function() {
-      tipEl.style.display = 'none';
-      sai2_state.hoverOid = null;
-      apply_sai2_outcome_opacity();
-      update_sai2_default_readout();
-    });
-  });
+        if (el.dataset.oids) {
+          var oids = el.dataset.oids.split(',');
+          if (sai2_state.filter_oid === 'all' || oids.indexOf(sai2_state.filter_oid) === -1) {
+            if (oids[0]) {
+              sai2_state.hover_oid = oids[0];
+              apply_sai2_outcome_opacity();
+            }
+          }
+        }
+      });
+      el.addEventListener('mousemove', function(ev) {
+        var rect = svg.parentElement.getBoundingClientRect();
+        tip_el.style.left = Math.max(6, Math.min(rect.width - 320, ev.clientX - rect.left + 12)) + 'px';
+        tip_el.style.top = Math.max(4, ev.clientY - rect.top - 36) + 'px';
+      });
+      el.addEventListener('mouseleave', function() {
+        tip_el.style.display = 'none';
+        sai2_state.hover_oid = null;
+        apply_sai2_outcome_opacity();
+        update_sai2_default_readout();
+      });
+    })(interactive_nodes[ni]);
+  }
 }
 
 function apply_sai2_outcome_opacity() {
-  if (!sai2_state) return;
-  var target = sai2_state.hoverOid || (sai2_state.filterOid !== 'all' ? sai2_state.filterOid : null);
-  document.querySelectorAll('#sai2_svg .sai2-arc-grp').forEach(function(g) {
+  if (!sai2_state) {
+    return;
+  }
+  var target = sai2_state.hover_oid || (sai2_state.filter_oid !== 'all' ? sai2_state.filter_oid : null);
+
+  var arc_groups = document.querySelectorAll('#sai2_svg .sai2-arc-grp');
+  for (var i = 0; i < arc_groups.length; i++) {
+    var grp = arc_groups[i];
     if (!target) {
-      g.style.opacity = '1';
-    } else {
-      var oids = g.dataset.oids ? g.dataset.oids.split(',') : [];
-      g.style.opacity = (oids.indexOf(target) !== -1) ? '1' : '0.15';
+      grp.style.opacity = '1';
     }
-  });
-  document.querySelectorAll('#sai2_svg .sai2-only-active').forEach(function(g) {
-    var oids = g.dataset.oids ? g.dataset.oids.split(',') : [];
-    g.style.display = (target && oids.indexOf(target) !== -1) ? 'inline' : 'none';
-  });
-  document.querySelectorAll('#sai2_svg .sai2-canon-exon[data-skipped-by]').forEach(function(r) {
-    var oids = r.dataset.skippedBy.split(',');
-    var isSkipped = Boolean(target && oids.indexOf(target) !== -1);
-    r.setAttribute('fill-opacity', isSkipped ? '0.22' : '0.80');
-    r.setAttribute('stroke-opacity', isSkipped ? '0.90' : '0');
-    r.setAttribute('stroke-dasharray', isSkipped ? '3,2' : '');
-  });
+    else {
+      var oids = grp.dataset.oids ? grp.dataset.oids.split(',') : [];
+      grp.style.opacity = (oids.indexOf(target) !== -1) ? '1' : '0.15';
+    }
+  }
+
+  var active_only = document.querySelectorAll('#sai2_svg .sai2-only-active');
+  for (var j = 0; j < active_only.length; j++) {
+    var item = active_only[j];
+    var a_oids = item.dataset.oids ? item.dataset.oids.split(',') : [];
+    item.style.display = (target && a_oids.indexOf(target) !== -1) ? 'inline' : 'none';
+  }
+
+  var skip_exons = document.querySelectorAll('#sai2_svg .sai2-canon-exon[data-skipped-by]');
+  for (var k = 0; k < skip_exons.length; k++) {
+    var rect = skip_exons[k];
+    var s_oids = rect.dataset.skippedBy.split(',');
+    var is_skipped = Boolean(target && s_oids.indexOf(target) !== -1);
+    rect.setAttribute('fill-opacity', is_skipped ? '0.22' : '0.80');
+    rect.setAttribute('stroke-opacity', is_skipped ? '0.90' : '0');
+    rect.setAttribute('stroke-dasharray', is_skipped ? '3,2' : '');
+  }
 }

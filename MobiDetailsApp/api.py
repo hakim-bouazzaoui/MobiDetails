@@ -1623,7 +1623,7 @@ def variant(variant_id=None, caller='browser', api_key=None):
                     # ##INFO=<ID=SpliceAI,Number=.,Type=String,Description="SpliceAIv1.3 variant annotation.
                     # These include delta scores (DS) and delta positions (DP) for acceptor gain (AG), acceptor loss (AL), donor gain (DG), and donor loss (DL).
                     # Format: ALLELE|SYMBOL|DS_AG|DS_AL|DS_DG|DS_DL|DP_AG|DP_AL|DP_DG|DP_DL">
-                    if academic is True:
+                    if not g.user or g.user['academic']:
                         spliceai_res = False
                         if variant_features['dna_type'] == 'substitution':
                             record = md_utilities.get_value_from_tabix_file('spliceAI', md_utilities.local_files['spliceai_snvs']['abs_path'], var, variant_features, db)
@@ -1675,11 +1675,15 @@ def variant(variant_id=None, caller='browser', api_key=None):
                                                 external_data['overallPredictions']['mpaScore'] = 6
                                                 external_data['overallPredictions']['mpaImpact'] = 'Low splice'
                         # SpliceAI2
-                        variant_type = 'snv' if variant_features['dna_type'] == 'substitution' else 'indel'
-                        vf_sai2 = dict(variant_features)
+                        # results are stored per chromosome in bgzipped tabix files (snv or indel)
+                        variant_type = 'indel'
+                        if variant_features['dna_type'] == 'substitution':
+                            variant_type = 'snv'
+                        # copy variant_features to pass strand without mutating it for downstream tools
+                        spliceai2_vf = dict(variant_features)
                         if external_data['gene']['strand'] in ('+', '-'):
-                            vf_sai2['strand'] = external_data['gene']['strand']
-                        spliceai2_file = "{0}{1}/chr{2}.filtered.tsv.bgz".format(
+                            spliceai2_vf['strand'] = external_data['gene']['strand']
+                        spliceai2_file = '{0}{1}/chr{2}.filtered.tsv.bgz'.format(
                             md_utilities.local_files['spliceai2_folder']['abs_path'],
                             variant_type,
                             external_data['VCF']['chr']
@@ -1689,22 +1693,23 @@ def variant(variant_id=None, caller='browser', api_key=None):
                                 'SpliceAI2',
                                 spliceai2_file,
                                 var,
-                                vf_sai2,
+                                spliceai2_vf,
                                 db
                             )
                         else:
                             record = 'Variant not scored by SpliceAI2'
-                        if vf_sai2.get('_sai2_antisense'):
-                            opp_rec = vf_sai2['_sai2_antisense']
-                            opp_score = float(opp_rec[md_utilities.external_tools['SpliceAI2']['summary_score_col']])
+                        # report strong opposite-strand hit when overlapping antisense genes exist
+                        if spliceai2_vf.get('_sai2_antisense'):
+                            opposite_record = spliceai2_vf['_sai2_antisense']
+                            opposite_score = float(opposite_record[md_utilities.external_tools['SpliceAI2']['summary_score_col']])
                             internal_data['splicingPredictions']['spliceai2Antisense'] = {
-                                'chrom': opp_rec[0],
-                                'pos': opp_rec[1],
-                                'ref': opp_rec[2],
-                                'alt': opp_rec[3],
-                                'strand': opp_rec[4],
-                                'score': '{0:.2f}'.format(opp_score),
-                                'color': md_utilities.get_splice_predictor_color('spliceai2', opp_score)
+                                'chrom': opposite_record[0],
+                                'pos': opposite_record[1],
+                                'ref': opposite_record[2],
+                                'alt': opposite_record[3],
+                                'strand': opposite_record[4],
+                                'score': '{0:.2f}'.format(opposite_score),
+                                'color': md_utilities.get_splice_predictor_color('spliceai2', opposite_score)
                             }
                         if isinstance(record, list):
                             external_data['splicingPredictions']['spliceai2Summary'] = record[md_utilities.external_tools['SpliceAI2']['summary_score_col']]
@@ -1718,7 +1723,7 @@ def variant(variant_id=None, caller='browser', api_key=None):
                                     external_data['gene']['RefSeqTranscript'],
                                     external_data['VCF']['hg38']['ncbiChr']
                                 )
-                                vis_sai2 = md_utilities.parse_spliceai2_record(
+                                spliceai2_visual = md_utilities.parse_spliceai2_record(
                                     record,
                                     external_data['VCF']['hg38']['pos'],
                                     external_data['VCF']['hg38']['ref'],
@@ -1728,28 +1733,35 @@ def variant(variant_id=None, caller='browser', api_key=None):
                                     external_data['gene']['RefSeqTranscript'],
                                     external_data['nomenclatures']['cName']
                                 )
-                                if vis_sai2:
-                                    internal_data['splicingPredictions']['spliceai2Visual'] = vis_sai2
-                                    internal_data['splicingPredictions']['spliceai2Top1D'] = vis_sai2['top1DTag']
+                                if spliceai2_visual:
+                                    internal_data['splicingPredictions']['spliceai2Visual'] = spliceai2_visual
+                                    internal_data['splicingPredictions']['spliceai2Top1D'] = spliceai2_visual['top1DTag']
                         elif record == 'No match in SpliceAI2' and variant_type == 'snv':
-                            # Only treat an absent SNV as 0.0 when the TSV lookup succeeded cleanly and BED covers the locus
-                            isSpliceAI2Computed = md_utilities.get_value_from_tabix_file(
-                                'SpliceAI2Bed',
-                                "{0}snv/spliceai2_covered.bed.gz".format(md_utilities.local_files['spliceai2_folder']['abs_path']),
-                                var,
-                                vf_sai2,
-                                db
+                            # check whether the SNV position is covered in the SpliceAI2 BED before assigning 0.0
+                            spliceai2_bed = '{0}snv/spliceai2_covered.bed.gz'.format(
+                                md_utilities.local_files['spliceai2_folder']['abs_path']
                             )
-                            if isinstance(isSpliceAI2Computed, int) and isSpliceAI2Computed > 0:
+                            if os.path.isfile(spliceai2_bed):
+                                is_spliceai2_computed = md_utilities.get_value_from_tabix_file(
+                                    'SpliceAI2Bed',
+                                    spliceai2_bed,
+                                    var,
+                                    spliceai2_vf,
+                                    db
+                                )
+                            else:
+                                is_spliceai2_computed = 0
+                            if isinstance(is_spliceai2_computed, int) and is_spliceai2_computed > 0:
                                 external_data['splicingPredictions']['spliceai2Summary'] = 0.0
                                 internal_data['splicingPredictions']['spliceai2SummaryColor'] = md_utilities.get_splice_predictor_color(
                                     'spliceai2',
                                     0.0
                                 )
                             else:
-                                internal_data['noMatch']['spliceai2'] = "Variant not scored by SpliceAI2"
+                                internal_data['noMatch']['spliceai2'] = 'Variant not scored by SpliceAI2'
                         elif record == 'No match in SpliceAI2':
-                            internal_data['noMatch']['spliceai2'] = "Indel not present in SpliceAI2 precomputed non-zero dataset"
+                            # indels are only stored when non-zero, so absence cannot be reported as 0.0
+                            internal_data['noMatch']['spliceai2'] = 'Indel not present in SpliceAI2 precomputed non-zero dataset'
                         else:
                             internal_data['noMatch']['spliceai2'] = record
                     # AbSplice

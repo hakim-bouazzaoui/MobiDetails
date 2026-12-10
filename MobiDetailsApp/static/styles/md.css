@@ -133,18 +133,7 @@ a :hover,.a_like :hover {
         font-size: 36px !important;
     }
 }
-/* SpliceAI2 tables & Sashimi SVG viewer */
-#spliceai2_outcomes_table, #spliceai2_full_table {
-    width: 90% !important;
-    margin: 16px auto 0 !important;
-    table-layout: fixed;
-    border-collapse: collapse;
-}
-#spliceai2_outcomes_table th, #spliceai2_outcomes_table td,
-#spliceai2_full_table th, #spliceai2_full_table td {
-    overflow-wrap: break-word;
-    word-wrap: break-word;
-}
+/* SpliceAI2 Sashimi SVG viewer */
 #sai2_plot_wrap {
     width: 90%;
     margin: 8px auto 0;

@@ -1719,7 +1719,16 @@ def test_parse_spliceai2_record_minus_strand_and_skipping():
     loss_out = [o for o in res['outcomes'] if 'Canonical loss' in o['feat']][0]
     assert loss_out['id'] == 'l1'
     assert loss_out['jDelta'] == '-0.51'
+    assert loss_out['jSub'] == '(from 0.95 to 0.44)'
+    assert 'from 0.95 to 0.44' in loss_out['desc']
     assert loss_out['sDelta'] == '-0.72'
+    assert 'from 0.96 to 0.24' in res['full6'][3]['ranks'][0]['detail']
+    assert 'from 0.01 to 0.46' in res['full6'][4]['ranks'][0]['detail']
+    # Proportional ALT exon scaling: flanking anchor exons stay intact (1.0), skipped Ex2 scales by retained ratio
+    ex_by_num = {e['num']: e for e in res['exons']}
+    assert 'altScale' not in ex_by_num[1]
+    assert 'altScale' not in ex_by_num[3]
+    assert abs(ex_by_num[2]['altScale'] - round(0.46 / 0.95, 3)) < 1e-6
     # Multi-oid 1D binding: Ex1 donor (4999) is shared by o1, o2, l1; cryptic AG (3132) belongs only to o1
     s_ex1_don = [s for s in res['sites1D'] if s['type'] == 'don' and s['pos'] == 4999][0]
     assert set(s_ex1_don['oids']) == {'o1', 'o2', 'l1'}
@@ -1802,6 +1811,44 @@ def test_parse_spliceai2_record_pseudo_exon_and_guards():
     res_win = md_utilities.parse_spliceai2_record(row_win, 40101, 'G', 'A', '+', vv_wide, 'NM_000003.1')
     assert res_win['outcomes'][0]['feat'].startswith('Canonical loss')
     assert 'beyond +/-32.7 kb window' in res_win['outcomes'][0]['desc']
+
+
+def test_parse_spliceai2_record_met_exon14_real_tsv():
+    # Real GRCh38 tabix row for NM_000245.4(MET):c.3028+1G>A (chr7:116771990 G>A, '+' strand)
+    vv_met = {
+        'tx_start': 116672196,
+        'tx_end': 116798386,
+        'exons': [
+            {'num': 13, 'start': 116771500, 'end': 116771654},
+            {'num': 14, 'start': 116771849, 'end': 116771989},
+            {'num': 15, 'start': 116774881, 'end': 116775111},
+        ]
+    }
+    raw_met = (
+        'chr7\t116771990\tG\tA\t+\t0.4\t0.25\t0.04\t0.08\t0.02\t0.01\t0.48\t0.27\t0.05\t'
+        '-79\t129\t-64\t0.9\t0.02\t0.01\t0.9\t0.89\t0.88\t0.0\t0.87\t0.87\t0\t-335\t3122\t'
+        '0.01\t0.01\t0.0\t0.05\t0.05\t0.01\t0.07\t0.05\t0.01\t1128\t4626\t108\t'
+        '0.12\t0.02\t0.01\t0.87\t0.89\t0.87\t0.74\t0.86\t0.86\t-142\t2890\t5398\t'
+        '0.56\t0.42\t0.27\t0.08\t0.07\t0.02\t0.64\t0.48\t0.28\t-335\t-79\t129\t2890\t2890\t2890\t'
+        '0.87\t0.2\t0.07\t0.87\t0.87\t0.07\t0.0\t0.67\t0.0\t0\t-335\t0\t2890\t-142\t5398\t0.9'
+    ).split('\t')
+    res = md_utilities.parse_spliceai2_record(raw_met, 116771990, 'G', 'A', '+', vv_met, 'NM_000245.4', 'c.3028+1G>A')
+    assert res is not None
+    # Flanking exons 13 and 15 stay intact (1.0); skipped Exon 14 scales to 0.67 / 0.87 = 0.77
+    ex_by_num = {e['num']: e for e in res['exons']}
+    assert 'altScale' not in ex_by_num[13]
+    assert 'altScale' not in ex_by_num[15]
+    assert abs(ex_by_num[14]['altScale'] - round(0.67 / 0.87, 3)) < 1e-6
+    # Verify both cryptic 5'ss outcomes show distinct offsets and 'from ... to ...' formatting
+    feats = [o['feat'] for o in res['outcomes']]
+    assert 'Exon 14 skipping:' in feats
+    assert "Cryptic 5'ss (Exon 14, -79 bp):" in feats
+    assert "Cryptic 5'ss (Exon 14, +129 bp):" in feats
+    assert all('->' not in o['jSub'] for o in res['outcomes'] if o['jSub'])
+    assert all('from ' in o['jSub'] for o in res['outcomes'] if o['jSub'])
+    # Verify Exon 14 skipping (o1) binds only to Exon 13 donor (116771655) and Exon 15 acceptor (116774880)
+    o1_sites = [(s['type'], s['pos']) for s in res['sites1D'] if 'o1' in s['oids']]
+    assert set(o1_sites) == {('don', 116771655), ('acc', 116774880)}
 
 ## Deprecated - function managed by missense_visual API, not used in MobiDetails anymore
 

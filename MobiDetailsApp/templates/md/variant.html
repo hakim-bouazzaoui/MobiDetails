@@ -1316,13 +1316,14 @@
 					</tbody>
 				</table>
 				{% if internal_data.splicingPredictions.spliceai2Visual is not none and internal_data.splicingPredictions.spliceai2Visual.outcomes %}
-				<table class="w3-table w3-centered display compact" id="spliceai2_outcomes_table">
+				<br />
+				<table class="w3-table w3-centered display compact" style="width:90%;" id="spliceai2_outcomes_table">
 					<thead>
 						<tr>
-							<th class="w3-left-align" style="width:24%;">SpliceAI2 outcomes</th>
-							<th class="w3-left-align" style="width:22%;">2D Junction &Delta;</th>
-							<th class="w3-left-align" style="width:18%;">1D Site &Delta;</th>
-							<th class="w3-left-align" style="width:36%;">Predicted consequence</th>
+							<th class="w3-left-align">SpliceAI2 outcomes</th>
+							<th class="w3-left-align" width="22%">2D Junction &Delta;</th>
+							<th class="w3-left-align" width="18%">1D Site &Delta;</th>
+							<th class="w3-left-align">Predicted consequence</th>
 						</tr>
 					</thead>
 					<tbody>
@@ -1510,14 +1511,14 @@
 			{% if internal_data.splicingPredictions.spliceai2Visual is not none and internal_data.splicingPredictions.spliceai2Visual.full6 %}
 				<div id="spliceai2_detailed" style="display:none;">
 					{{ section_subtitle('spliceai2_det_subtitle', 'SpliceAI2 full predictions') }}
-					{{ content('Top 3 predicted changes per effect category within +/- 32,768 bp of the variant (&Delta; score, WT &rarr; MT usage, relative position in bp):') }}
-					<table class="w3-table w3-centered display compact" id="spliceai2_full_table">
+					{{ content('Top 3 predicted changes per effect category within +/- 32,768 bp of the variant (&Delta; score, usage from WT to MT, relative position in bp):') }}
+					<table class="w3-table w3-centered display compact" style="width:90%;" id="spliceai2_full_table">
 						<thead>
 							<tr>
-								<th class="w3-left-align" style="width:24%;">Effect category</th>
-								<th class="w3-left-align" style="width:25%;">Rank 1 (strongest)</th>
-								<th class="w3-left-align" style="width:25%;">Rank 2</th>
-								<th class="w3-left-align" style="width:26%;">Rank 3</th>
+								<th class="w3-left-align">Effect category</th>
+								<th class="w3-left-align" width="25%">Rank 1 (strongest)</th>
+								<th class="w3-left-align" width="25%">Rank 2</th>
+								<th class="w3-left-align">Rank 3</th>
 							</tr>
 						</thead>
 						<tbody>
@@ -1540,7 +1541,7 @@
 			{{ section_subtitle('spliceai2_visual_subtitle', 'SpliceAI2-visual results') }}
 			{% if internal_data.splicingPredictions.spliceai2Visual is not none and not internal_data.splicingPredictions.spliceai2Visual.zeroDefault %}
 				{{ content('SpliceAI2-visual displays pre-computed 2D splice junction and 1D splice site usage predictions across the transcript (+/- 32,768 bp window).<br /><span class="a_like" id="sai2_visual_show" onclick="content_toggle(\'spliceai2_visual_description\', \'sai2_visual_show\');">Show More...</span>') }}
-				{{ content_id('spliceai2_visual_description', '<ul><li><strong>Mutant (ALT)</strong> and <strong>Wild-Type (REF)</strong> display pre-computed 2D junction usage scores in [0, 1] (cube-root transformed RNA-seq usage). Exon rectangles are fixed-height RefSeq structural references (not RNA-seq coverage).</li><li><strong>Red arcs</strong> indicate the primary gained aberrant junction; <strong>teal arcs</strong> indicate secondary competing outcomes; <strong>solid blue/grey arcs</strong> show TSV-scored canonical junctions; <strong>dashed grey arcs</strong> mark annotated RefSeq junctions absent from the Top-3 &Delta; TSV (unscored).</li><li><strong>1D Sites (ALT)</strong> shows only real TSV-scored donor (green) and acceptor (red) sites above 0.0; dashed bars with top caps show WT scores when |&Delta;| &ge; 0.05 (hollow circle at 0.0 for complete loss); small grey ticks below 0.0 mark unscored RefSeq boundaries.</li><li>Use <strong>Zoom &minus; / + / Reset / All exons</strong> (or <code>Ctrl + mouse wheel</code> and horizontal drag) to inspect flanking exons across the +/- 32.7 kb window.</li></ul>') }}
+				{{ content_id('spliceai2_visual_description', '<ul><li><strong>Mutant (ALT)</strong> and <strong>Wild-Type (REF)</strong> display pre-computed 2D junction usage scores in [0, 1] (cube-root transformed RNA-seq usage). Canonical exon heights in ALT are scaled qualitatively from TSV junction scores when an exon is skipped or both flanking junctions decrease (not RNA-seq coverage).</li><li><strong>Red arcs</strong> indicate the primary gained aberrant junction; <strong>teal arcs</strong> indicate secondary competing outcomes; <strong>solid blue/grey arcs</strong> show TSV-scored canonical junctions; <strong>dashed grey arcs</strong> mark annotated RefSeq junctions absent from the Top-3 &Delta; TSV (unscored); <strong>light-red dashed blocks</strong> indicate predicted exon extensions or cryptic pseudo-exons.</li><li><strong>1D Sites (ALT)</strong> shows only real TSV-scored donor (green) and acceptor (red) sites above 0.0; dashed bars with top caps show WT scores when |&Delta;| &ge; 0.05 (hollow circle at 0.0 for complete loss); small grey ticks below 0.0 mark unscored RefSeq boundaries.</li><li>Use <strong>Zoom &minus; / + / Reset / All exons</strong> (or <code>Ctrl + mouse wheel</code> and horizontal drag) to inspect flanking exons across the +/- 32.7 kb window.</li></ul>') }}
 				<div id="sai2_visual_block">
 					<div class="w3-row-padding" style="width:90%;margin:6px auto;">
 						<div class="w3-col m5">
