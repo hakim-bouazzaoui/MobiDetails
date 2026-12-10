@@ -133,3 +133,69 @@ a :hover,.a_like :hover {
         font-size: 36px !important;
     }
 }
+/* SpliceAI2 tables & Sashimi SVG viewer */
+#spliceai2_outcomes_table, #spliceai2_full_table {
+    width: 90% !important;
+    margin: 16px auto 0 !important;
+    table-layout: fixed;
+    border-collapse: collapse;
+}
+#spliceai2_outcomes_table th, #spliceai2_outcomes_table td,
+#spliceai2_full_table th, #spliceai2_full_table td {
+    overflow-wrap: break-word;
+    word-wrap: break-word;
+}
+#sai2_plot_wrap {
+    width: 90%;
+    margin: 8px auto 0;
+    background: #ffffff;
+    border: 1px solid #dddddd;
+    position: relative;
+}
+#sai2_hover_tip {
+    position: absolute;
+    display: none;
+    pointer-events: none;
+    z-index: 20;
+    background: rgba(255, 255, 255, 0.98);
+    border: 1px solid #888888;
+    padding: 5px 8px;
+    font-size: 12px;
+    line-height: 1.4;
+    color: #111111;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.14);
+    max-width: 360px;
+}
+#sai2_readout_line {
+    width: 90%;
+    margin: 4px auto 12px;
+    font-size: 12px;
+    color: #444444;
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+.sai2-arc-grp {
+    cursor: pointer;
+    transition: opacity 0.12s ease;
+}
+.sai2-zoom-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 36px;
+}
+.sai2-zoom-btn {
+    border: 1px solid #cccccc;
+    background: #f8f8f8;
+    color: #222222;
+    font-size: 13px;
+    line-height: 1;
+    padding: 6px 9px;
+    cursor: pointer;
+}
+.sai2-zoom-btn:hover {
+    background: #e6e6e6;
+}
+
