@@ -1692,10 +1692,13 @@ def test_parse_spliceai2_record_minus_strand_and_skipping():
     }
     pos = 3120
     row = _make_sai2_row('chr3', pos, 'T', 'C', '-', summary='0.72', overrides={
-        41: '0.72', 44: '0.96', 47: '0.24', 50: '0',
+        17: '0.02', 20: '0.89', 23: '0.87', 26: '1879',  # tiny DL -0.02 at Ex1 c5 (must not tag JG)
+        29: '0.44', 32: '0.02', 35: '0.46', 38: '12',    # AG +0.44 at cryptic 3'ss (3132)
+        41: '0.72', 44: '0.96', 47: '0.24', 50: '0',     # AL -0.72 at canonical Ex2 c3 (3120)
         53: '0.45', 56: '0.01', 59: '0.46', 62: '1879', 65: '12',
         54: '0.31', 57: '0.02', 60: '0.33', 63: '1879', 66: '-2019',
         68: '0.51', 71: '0.95', 74: '0.44', 77: '1879', 80: '0',
+        69: '0.17', 72: '0.17', 75: '0.00', 78: '1879', 81: '-2019',  # non-canon loss < 0.25 hidden from outcomes
     })
     res = md_utilities.parse_spliceai2_record(row, pos, 'T', 'C', '-', vv_tx, 'NM_000001.1', 'c.101-1A>G')
     assert res is not None
@@ -1705,9 +1708,29 @@ def test_parse_spliceai2_record_minus_strand_and_skipping():
     assert any("Cryptic 3'ss (Exon 2, +12 bp)" in f for f in feats)
     assert any('Exon 2 skipping' in f for f in feats)
     assert any('Canonical loss (Exon 1->Exon 2)' in f for f in feats)
+    # Non-canonical loss < 0.25 must stay out of primary outcomes (still in full6)
+    assert not any('Non-canonical' in f for f in feats)
+    assert res['full6'][5]['ranks'][1]['delta'] == '-0.17'
+    # Typed same-polarity _match_1d: Exon 2 skipping must NOT be tagged with micro-noise DL -0.02
+    skip_out = [o for o in res['outcomes'] if 'Exon 2 skipping' in o['feat']][0]
+    assert skip_out['sDelta'] == '-'
+    crypt_out = [o for o in res['outcomes'] if "Cryptic 3'ss" in o['feat']][0]
+    assert crypt_out['sDelta'] == '+0.44'
     loss_out = [o for o in res['outcomes'] if 'Canonical loss' in o['feat']][0]
+    assert loss_out['id'] == 'l1'
     assert loss_out['jDelta'] == '-0.51'
     assert loss_out['sDelta'] == '-0.72'
+    # Multi-oid 1D binding: Ex1 donor (4999) is shared by o1, o2, l1; cryptic AG (3132) belongs only to o1
+    s_ex1_don = [s for s in res['sites1D'] if s['type'] == 'don' and s['pos'] == 4999][0]
+    assert set(s_ex1_don['oids']) == {'o1', 'o2', 'l1'}
+    s_crypt_acc = [s for s in res['sites1D'] if s['type'] == 'acc' and s['pos'] == 3132][0]
+    assert s_crypt_acc['oids'] == ['o1']
+    # Unmeasured canonical junctions and 1D sites must never invent 0.95 scores
+    unm_jxns = [j for j in res['altJxns'] if j.get('unmeasured')]
+    assert unm_jxns and all(j['score'] is None for j in unm_jxns)
+    unm_sites = [s for s in res['sites1D'] if s.get('unmeasured')]
+    assert unm_sites and all('alt' not in s for s in unm_sites)
+    # Verify '-0.0' sentinel slots are excluded from full6 ranks
     assert res['full6'][0]['ranks'] == [None, None, None]
     assert res['full6'][3]['ranks'][0]['delta'] == '-0.72'
     assert res['full6'][3]['ranks'][1] is None
@@ -1732,7 +1755,7 @@ def test_parse_spliceai2_record_pseudo_exon_and_guards():
     res_pe = md_utilities.parse_spliceai2_record(row_pe, pos, 'C', 'T', '+', vv_tx, 'NM_000002.1')
     assert any('Cryptic exon (Exon 1-Exon 2)' in o['feat'] for o in res_pe['outcomes'])
     assert any('+96 bp intronic inclusion' in o['desc'] for o in res_pe['outcomes'])
-    assert any(e.get('pseudo') and e['start'] == 2501 and e['end'] == 2596 for e in res_pe['exons'])
+    assert any(e.get('pseudo') and e['start'] == 2501 and e['end'] == 2596 and e['oid'] == 'o1' for e in res_pe['exons'])
 
     row_oob = _make_sai2_row('chr10', 800, 'A', 'G', '+', summary='0.40', overrides={
         5: '0.40', 8: '0.0', 11: '0.40', 14: '0',
@@ -1740,12 +1763,29 @@ def test_parse_spliceai2_record_pseudo_exon_and_guards():
     res_oob = md_utilities.parse_spliceai2_record(row_oob, 800, 'A', 'G', '+', vv_tx, 'NM_000002.1')
     assert res_oob['outcomes'][0]['feat'].startswith('Outside NM_000002.1 bounds')
 
+    # Intra-insertion guard requires ref == 0.0 (true intra-insertion)
     row_ins = _make_sai2_row('chr10', 2000, 'A', 'AGGTAA', '+', summary='0.55', overrides={
         53: '0.55', 56: '0.0', 59: '0.55', 62: '0', 65: str(4999 - 2000),
     })
     res_ins = md_utilities.parse_spliceai2_record(row_ins, 2000, 'A', 'AGGTAA', '+', vv_tx, 'NM_000002.1')
     assert res_ins['outcomes'][0]['feat'] == 'Intra-insertion junction gain:'
 
+    # Anchor-base insertion with ref > 0.0 is NOT intra-insertion (must classify as Canonical reinforcement)
+    row_ins_anchor = _make_sai2_row('chr10', 1101, 'G', 'GTT', '+', summary='0.30', overrides={
+        53: '0.30', 56: '0.40', 59: '0.70', 62: '0', 65: str(4999 - 1101),
+    })
+    res_ins_anchor = md_utilities.parse_spliceai2_record(row_ins_anchor, 1101, 'G', 'GTT', '+', vv_tx, 'NM_000002.1')
+    assert res_ins_anchor['outcomes'][0]['feat'] == 'Canonical reinforcement (Exon 1->Exon 2):'
+
+    # VCF anchor-base deletion at first base of a +4 bp exon extension -> net +3 bp (3n, not frameshift!)
+    row_del_ext = _make_sai2_row('chr10', 1100, 'GA', 'G', '+', summary='0.50', overrides={
+        53: '0.50', 56: '0.01', 59: '0.51', 62: '5', 65: str(4999 - 1100),  # dPos=1105 (+4 bp ext), del at 1101 => +3 bp
+    })
+    res_del_ext = md_utilities.parse_spliceai2_record(row_del_ext, 1100, 'GA', 'G', '+', vv_tx, 'NM_000002.1')
+    assert "Cryptic 5'ss (Exon 1, +3 bp):" in res_del_ext['outcomes'][0]['feat']
+    assert '3n, frame-preserving' in res_del_ext['outcomes'][0]['desc']
+
+    # +/-32.7 kb window guard triggers even when a tiny 0.01 JG noise slot is present
     vv_wide = {
         'tx_start': 1000,
         'tx_end': 90000,
@@ -1756,9 +1796,11 @@ def test_parse_spliceai2_record_pseudo_exon_and_guards():
         ]
     }
     row_win = _make_sai2_row('chr10', 40101, 'G', 'A', '+', summary='0.60', overrides={
+        53: '0.01', 56: '0.0', 59: '0.01', 62: '10', 65: '200',  # noise JG must not block +/-32.7 kb guard or become o1
         68: '0.60', 71: '0.95', 74: '0.35', 77: '0', 80: str(89899 - 40101),
     })
     res_win = md_utilities.parse_spliceai2_record(row_win, 40101, 'G', 'A', '+', vv_wide, 'NM_000003.1')
+    assert res_win['outcomes'][0]['feat'].startswith('Canonical loss')
     assert 'beyond +/-32.7 kb window' in res_win['outcomes'][0]['desc']
 
 ## Deprecated - function managed by missense_visual API, not used in MobiDetails anymore

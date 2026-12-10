@@ -1684,13 +1684,16 @@ def variant(variant_id=None, caller='browser', api_key=None):
                             variant_type,
                             external_data['VCF']['chr']
                         )
-                        record = md_utilities.get_value_from_tabix_file(
-                            'SpliceAI2',
-                            spliceai2_file,
-                            var,
-                            vf_sai2,
-                            db
-                        )
+                        if os.path.isfile(spliceai2_file):
+                            record = md_utilities.get_value_from_tabix_file(
+                                'SpliceAI2',
+                                spliceai2_file,
+                                var,
+                                vf_sai2,
+                                db
+                            )
+                        else:
+                            record = 'Variant not scored by SpliceAI2'
                         if vf_sai2.get('_sai2_antisense'):
                             opp_rec = vf_sai2['_sai2_antisense']
                             opp_score = float(opp_rec[md_utilities.external_tools['SpliceAI2']['summary_score_col']])
@@ -1709,25 +1712,27 @@ def variant(variant_id=None, caller='browser', api_key=None):
                                 'spliceai2',
                                 float(external_data['splicingPredictions']['spliceai2Summary'])
                             )
-                            vv_tx_info = md_utilities.get_exons_from_vv_json(
-                                external_data['gene']['symbol'],
-                                external_data['gene']['RefSeqTranscript'],
-                                external_data['VCF']['hg38']['ncbiChr']
-                            )
-                            vis_sai2 = md_utilities.parse_spliceai2_record(
-                                record,
-                                external_data['VCF']['hg38']['pos'],
-                                external_data['VCF']['hg38']['ref'],
-                                external_data['VCF']['hg38']['alt'],
-                                external_data['gene']['strand'],
-                                vv_tx_info,
-                                external_data['gene']['RefSeqTranscript'],
-                                external_data['nomenclatures']['cName']
-                            )
-                            if vis_sai2:
-                                internal_data['splicingPredictions']['spliceai2Visual'] = vis_sai2
-                                internal_data['splicingPredictions']['spliceai2Top1D'] = vis_sai2['top1DTag']
-                        elif variant_type == 'snv':
+                            if caller == 'browser':
+                                vv_tx_info = md_utilities.get_exons_from_vv_json(
+                                    external_data['gene']['symbol'],
+                                    external_data['gene']['RefSeqTranscript'],
+                                    external_data['VCF']['hg38']['ncbiChr']
+                                )
+                                vis_sai2 = md_utilities.parse_spliceai2_record(
+                                    record,
+                                    external_data['VCF']['hg38']['pos'],
+                                    external_data['VCF']['hg38']['ref'],
+                                    external_data['VCF']['hg38']['alt'],
+                                    external_data['gene']['strand'],
+                                    vv_tx_info,
+                                    external_data['gene']['RefSeqTranscript'],
+                                    external_data['nomenclatures']['cName']
+                                )
+                                if vis_sai2:
+                                    internal_data['splicingPredictions']['spliceai2Visual'] = vis_sai2
+                                    internal_data['splicingPredictions']['spliceai2Top1D'] = vis_sai2['top1DTag']
+                        elif record == 'No match in SpliceAI2' and variant_type == 'snv':
+                            # Only treat an absent SNV as 0.0 when the TSV lookup succeeded cleanly and BED covers the locus
                             isSpliceAI2Computed = md_utilities.get_value_from_tabix_file(
                                 'SpliceAI2Bed',
                                 "{0}snv/spliceai2_covered.bed.gz".format(md_utilities.local_files['spliceai2_folder']['abs_path']),
@@ -1743,8 +1748,10 @@ def variant(variant_id=None, caller='browser', api_key=None):
                                 )
                             else:
                                 internal_data['noMatch']['spliceai2'] = "Variant not scored by SpliceAI2"
-                        else:
+                        elif record == 'No match in SpliceAI2':
                             internal_data['noMatch']['spliceai2'] = "Indel not present in SpliceAI2 precomputed non-zero dataset"
+                        else:
+                            internal_data['noMatch']['spliceai2'] = record
                     # AbSplice
                     # results are stored in a tabix file, on file per gene
                     # so we need to get the file and then the results - 49 tissus, 49 results

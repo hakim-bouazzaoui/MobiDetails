@@ -1716,10 +1716,10 @@ $(document).ready(function() {
           var re = /^\d\.\d{2}$/;
           var totest = Math.abs(parseFloat(split_str[0]));
           if (is_sai2_row && !isNaN(totest) && re_sai2.test(split_str[0])) {
-            if (totest < 0.1) {color_style = '#00A020'}
+            if (totest <= 0.1) {color_style = '#00A020'}
             else if (totest > 0.5) {color_style = '#FF0000'}
             else if (totest > 0.25) {color_style = '#FF6020'}
-            else if (totest >= 0.1) {color_style = '#FFA020'}
+            else if (totest > 0.1) {color_style = '#FFA020'}
           }
           else if (!isNaN(totest) && re.test(split_str[0])) {
             if (totest < 0.2) {color_style = '#00A020'}
@@ -2155,6 +2155,43 @@ $(document).ready(function() {
    SpliceAI2-visual Sashimi SVG Renderer (Zero external dependencies)
    ========================================================================== */
 var sai2_state = null;
+var SAI2_DEFAULT_READOUT = 'Hover an arc or splice site for exact GRCh38 coordinates and \u0394 scores. Drag horizontally or use \u2212 / + to zoom.';
+
+function toggle_spliceai2_detailed() {
+  var el = $('#spliceai2_detailed');
+  el.toggle();
+  // Recalculate DataTables Responsive column widths when revealed from display:none
+  if (el.is(':visible') && $.fn.DataTable.isDataTable('#spliceai2_full_table')) {
+    $('#spliceai2_full_table').DataTable().columns.adjust().responsive.recalc();
+  }
+}
+
+function sai2_esc_html(s) {
+  return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function update_sai2_default_readout() {
+  var readout = document.getElementById('sai2_readout_left');
+  if (!readout || !sai2_state) return;
+  if (sai2_state.filterOid === 'all') {
+    readout.textContent = SAI2_DEFAULT_READOUT;
+    return;
+  }
+  var outs = sai2_state.data.outcomes || [];
+  for (var i = 0; i < outs.length; i++) {
+    if (outs[i].id === sai2_state.filterOid) {
+      var o = outs[i];
+      readout.textContent = o.feat + ' ' + o.desc + (o.jSub ? (' ' + o.jSub) : '');
+      return;
+    }
+  }
+  readout.textContent = SAI2_DEFAULT_READOUT;
+}
 
 function init_spliceai2_visual(data) {
   sai2_state = {
@@ -2179,12 +2216,14 @@ function init_spliceai2_visual(data) {
       var o = data.outcomes[i];
       var opt = document.createElement('option');
       opt.value = o.id;
-      opt.textContent = o.feat.replace(/:$/, '');
+      var suffix = (o.jDelta && o.jDelta !== '-') ? (' (' + o.jDelta + ')') : '';
+      opt.textContent = o.feat.replace(/:$/, '') + suffix;
       sel.appendChild(opt);
     }
     sel.addEventListener('change', function(ev) {
       sai2_state.filterOid = ev.target.value;
       apply_sai2_outcome_opacity();
+      update_sai2_default_readout();
     });
   }
 
@@ -2202,6 +2241,7 @@ function init_spliceai2_visual(data) {
     }, { passive: false });
 
     svg.addEventListener('mousedown', function(ev) {
+      ev.preventDefault();
       sai2_state.dragging = true;
       sai2_state.dragStartX = ev.clientX;
       sai2_state.dragStartRange = [sai2_state.viewMin, sai2_state.viewMax];
@@ -2262,6 +2302,7 @@ function full_spliceai2_zoom() {
   render_spliceai2_sashimi();
 }
 
+// Piecewise genomic-to-pixel scale: compresses long introns logarithmically and flips '-' strand to 5' -> 3'
 function build_spliceai2_scale(C, gMin, gMax, x0, x1, compressed) {
   var visExons = C.exons.filter(function(e) { return e.end >= gMin && e.start <= gMax; });
   var fwd, segs = [];
@@ -2273,7 +2314,12 @@ function build_spliceai2_scale(C, gMin, gMax, x0, x1, compressed) {
       var e = visExons[i];
       var s = Math.max(gMin, e.start - 55);
       var en = Math.min(gMax, e.end + 55);
-      if (e.extS) { s = Math.min(s, Math.max(gMin, e.extS - 25)); en = Math.max(en, Math.min(gMax, e.extE + 25)); }
+      if (e.exts && e.exts.length) {
+        for (var ei = 0; ei < e.exts.length; ei++) {
+          s = Math.min(s, Math.max(gMin, e.exts[ei].start - 25));
+          en = Math.max(en, Math.min(gMax, e.exts[ei].end + 25));
+        }
+      }
       ivs.push([s, en]);
     }
     if (C.pos >= gMin && C.pos <= gMax) {
@@ -2336,11 +2382,20 @@ function sai2_boxes_overlap(a, b) {
   return !(a.x2 < b.x1 || a.x1 > b.x2 || a.y2 < b.y1 || a.y1 > b.y2);
 }
 
+// Greedy interval layering so overlapping arcs stack cleanly in 3 visual tiers (unmeasured arcs stay at tier 0)
 function assign_sai2_tiers(jxns) {
-  var sorted = jxns.slice().sort(function(a, b) { return Math.abs(a.d - a.a) - Math.abs(b.d - b.a); });
+  var sorted = jxns.slice().sort(function(a, b) {
+    var ua = a.unmeasured ? 0 : 1, ub = b.unmeasured ? 0 : 1;
+    if (ua !== ub) return ua - ub;
+    return Math.abs(a.d - a.a) - Math.abs(b.d - b.a);
+  });
   var intervals = [];
   for (var i = 0; i < sorted.length; i++) {
     var j = sorted[i];
+    if (j.unmeasured) {
+      j._tier = 0;
+      continue;
+    }
     var lo = Math.min(j.d, j.a), hi = Math.max(j.d, j.a), lvl = 0;
     for (var p = 0; p < intervals.length; p++) {
       if (!(hi <= intervals[p].lo + 5 || lo >= intervals[p].hi - 5)) {
@@ -2369,7 +2424,7 @@ function render_spliceai2_sashimi() {
 
   var compressed = document.getElementById('sai2_scale_select').value === 'compressed';
   var svg = document.getElementById('sai2_svg');
-  var x0 = 76, x1 = 956;
+  var x0 = 64, x1 = 956;
   var xOf = build_spliceai2_scale(C, gMin, gMax, x0, x1, compressed);
   var out = [];
 
@@ -2377,53 +2432,81 @@ function render_spliceai2_sashimi() {
     var vx = xOf(C.pos);
     out.push('<line x1="' + vx.toFixed(1) + '" y1="22" x2="' + vx.toFixed(1) + '" y2="306" stroke="#c53030" stroke-width="1" stroke-dasharray="3,3" stroke-opacity="0.65"/>');
     var lx = Math.max(x0 + 55, Math.min(x1 - 135, vx));
-    out.push('<text x="' + lx.toFixed(1) + '" y="15" text-anchor="middle" font-family="Arial,sans-serif" font-size="11.5" font-weight="700" fill="#c53030">' + C.cName + '</text>');
+    out.push('<text x="' + lx.toFixed(1) + '" y="15" text-anchor="middle" font-family="Arial,sans-serif" font-size="11.5" font-weight="700" fill="#c53030">' + sai2_esc_html(C.cName) + '</text>');
   }
 
   var orientTxt = xOf.flipped ? "5' \u2192 3' (\u2212 strand reversed)" : ('GRCh38 (' + C.strand + ' strand)');
-  out.push('<text x="' + x1 + '" y="15" text-anchor="end" font-family="Arial,sans-serif" font-size="11" fill="#666666">' + orientTxt + '</text>');
+  out.push('<text x="' + x1 + '" y="15" text-anchor="end" font-family="Arial,sans-serif" font-size="11" fill="#666666">' + sai2_esc_html(orientTxt) + '</text>');
+
+  var EXON_H = 22;
 
   function draw_track(yBase, laneH, isAlt) {
     var yTop = yBase - laneH;
     var baseCol = isAlt ? '#2b6cb0' : '#718096';
-    var trackTitle = isAlt ? 'Mutant (ALT)' : 'Wild-Type (REF)';
-    out.push('<line x1="' + x0 + '" y1="' + yTop + '" x2="' + x0 + '" y2="' + yBase + '" stroke="#333333" stroke-width="1" shape-rendering="crispEdges"/>');
+    var trackTitle = isAlt ? 'Mutant (ALT) \u2014 2D Junction usage' : 'Wild-Type (REF) \u2014 2D Junction usage';
+    // Structural baseline only (no 0.0-1.0 Y-axis on exon lanes; exons are fixed-height RefSeq references)
+    out.push('<line x1="' + x0 + '" y1="' + yTop + '" x2="' + x0 + '" y2="' + yBase + '" stroke="#cccccc" stroke-width="1" shape-rendering="crispEdges"/>');
     out.push('<line x1="' + x0 + '" y1="' + yBase + '" x2="' + x1 + '" y2="' + yBase + '" stroke="#bbbbbb" stroke-width="1" shape-rendering="crispEdges"/>');
-    [0.0, 0.5, 1.0].forEach(function(v) {
-      var ty = yBase - v * (laneH * 0.40);
-      out.push('<line x1="' + (x0 - 4) + '" y1="' + ty.toFixed(1) + '" x2="' + x0 + '" y2="' + ty.toFixed(1) + '" stroke="#333333" stroke-width="1"/>');
-      if (v === 0.0 || v === 1.0) {
-        out.push('<text x="' + (x0 - 7) + '" y="' + (ty + 3.5).toFixed(1) + '" text-anchor="end" font-family="Arial,sans-serif" font-size="10.5" fill="#444444">' + v.toFixed(1) + '</text>');
-      }
-    });
     out.push('<text x="' + (x0 + 8) + '" y="' + (yTop + 11) + '" font-family="Arial,sans-serif" font-size="11.5" font-weight="700" fill="' + baseCol + '">' + trackTitle + '</text>');
 
     var exonBoxes = [], extBoxes = [];
     xOf.visExons.forEach(function(ex) {
-      var cov = isAlt ? ex.alt : ex.wt;
-      if (cov <= 0.02) return;
       var raw1 = xOf(ex.start), raw2 = xOf(ex.end);
       var pxL = Math.max(x0, Math.min(raw1, raw2));
       var pxR = Math.max(pxL + 4, Math.min(x1, Math.max(raw1, raw2)));
-      var bh = cov * (laneH * 0.40);
-      var yRectTop = yBase - bh;
-      var col = (ex.pseudo && isAlt) ? '#c53030' : baseCol;
-      out.push('<rect x="' + pxL.toFixed(2) + '" y="' + yRectTop.toFixed(2) + '" width="' + (pxR - pxL).toFixed(2) + '" height="' + bh.toFixed(2) + '" fill="' + col + '" fill-opacity="0.80"/>');
+      var yRectTop = yBase - EXON_H;
+
+      if (ex.pseudo) {
+        if (!isAlt && (ex.wt || 0) < 0.05) return;
+        var pCol = isAlt ? (ex.col || '#c53030') : '#718096';
+        var pTip = sai2_esc_html('Cryptic exon: ' + C.chrom + ':' + ex.start.toLocaleString() + '\u2013' + ex.end.toLocaleString() + ' (+' + (ex.end - ex.start + 1) + ' bp)');
+        var pOid = sai2_esc_html(ex.oid || '');
+        out.push('<g class="sai2-arc-grp sai2-interactive" data-oids="' + pOid + '" data-tip="' + pTip + '">');
+        out.push('<rect x="' + pxL.toFixed(2) + '" y="' + yRectTop.toFixed(2) + '" width="' + (pxR - pxL).toFixed(2) + '" height="' + EXON_H + '" fill="' + pCol + '" fill-opacity="' + (isAlt ? '0.28' : '0.15') + '" stroke="' + pCol + '" stroke-width="1.4" stroke-dasharray="3,2"/>');
+        out.push('</g>');
+        exonBoxes.push({ gStart: ex.start, gEnd: ex.end, pxL: pxL, pxR: pxR, yTop: yRectTop });
+        return;
+      }
+
+      // Fixed-height RefSeq exon block; qualitative skip cue activates only when a skipping outcome is selected/hovered
+      var skipAttr = (isAlt && ex.skippedBy && ex.skippedBy.length) ? (' data-skipped-by="' + sai2_esc_html(ex.skippedBy.join(',')) + '"') : '';
+      out.push('<rect class="sai2-canon-exon" x="' + pxL.toFixed(2) + '" y="' + yRectTop.toFixed(2) + '" width="' + (pxR - pxL).toFixed(2) + '" height="' + EXON_H + '" fill="' + baseCol + '" fill-opacity="0.80" stroke="' + baseCol + '" stroke-opacity="0" stroke-width="1.2"' + skipAttr + '/>');
       exonBoxes.push({ gStart: ex.start, gEnd: ex.end, pxL: pxL, pxR: pxR, yTop: yRectTop });
 
-      if (isAlt && ex.extS && ex.extE >= gMin && ex.extS <= gMax) {
-        var gExtStart = (ex.extS === ex.end + 1) ? ex.end : ex.extS;
-        var gExtEnd = (ex.extE === ex.start - 1) ? ex.start : ex.extE;
-        var er1 = xOf(gExtStart), er2 = xOf(gExtEnd);
-        var eL = Math.max(x0, Math.min(er1, er2));
-        var eR = Math.max(eL + 3, Math.min(x1, Math.max(er1, er2)));
-        var ebh = ex.extCov * (laneH * 0.40);
-        var yExtTop = yBase - ebh;
-        out.push('<rect x="' + eL.toFixed(2) + '" y="' + yExtTop.toFixed(2) + '" width="' + (eR - eL).toFixed(2) + '" height="' + ebh.toFixed(2) + '" fill="#c53030" fill-opacity="0.55"/>');
-        extBoxes.push({ gStart: ex.extS, gEnd: ex.extE, pxL: eL, pxR: eR, yTop: yExtTop });
+      if (isAlt && ex.exts && ex.exts.length) {
+        ex.exts.forEach(function(ext) {
+          if (ext.end < gMin || ext.start > gMax) return;
+          var gExtStart = (ext.start === ex.end + 1) ? ex.end : ext.start;
+          var gExtEnd = (ext.end === ex.start - 1) ? ex.start : ext.end;
+          var er1 = xOf(gExtStart), er2 = xOf(gExtEnd);
+          var eL = Math.max(x0, Math.min(er1, er2));
+          var eR = Math.max(eL + 3, Math.min(x1, Math.max(er1, er2)));
+          var eCol = ext.col || '#0f766e';
+          var eTip = sai2_esc_html('Exon ' + ex.num + ' extension (+' + ext.bp + ' bp): ' + C.chrom + ':' + ext.start.toLocaleString() + '\u2013' + ext.end.toLocaleString() + ' (MT ' + ext.score.toFixed(2) + ')');
+          out.push('<g class="sai2-arc-grp sai2-interactive" data-oids="' + sai2_esc_html(ext.oid || '') + '" data-tip="' + eTip + '">');
+          out.push('<rect x="' + eL.toFixed(2) + '" y="' + yRectTop.toFixed(2) + '" width="' + (eR - eL).toFixed(2) + '" height="' + EXON_H + '" fill="' + eCol + '" fill-opacity="0.28" stroke="' + eCol + '" stroke-width="1.3" stroke-dasharray="3,2"/>');
+          out.push('</g>');
+          extBoxes.push({ gStart: ext.start, gEnd: ext.end, pxL: eL, pxR: eR, yTop: yRectTop });
+        });
+      }
+
+      // Qualitative truncation ghost overlay (hidden in 'all' view; visible only when that truncation outcome is active)
+      if (isAlt && ex.truncs && ex.truncs.length) {
+        ex.truncs.forEach(function(tr) {
+          if (tr.end < gMin || tr.start > gMax) return;
+          var tr1 = xOf(tr.start), tr2 = xOf(tr.end);
+          var tL = Math.max(pxL, Math.min(tr1, tr2));
+          var tR = Math.min(pxR, Math.max(tr1, tr2));
+          if (tR - tL < 2) return;
+          var tTip = sai2_esc_html('Exon ' + ex.num + ' truncation (' + tr.bp + ' bp): ' + C.chrom + ':' + tr.start.toLocaleString() + '\u2013' + tr.end.toLocaleString());
+          out.push('<g class="sai2-only-active sai2-interactive" style="display:none;" data-oids="' + sai2_esc_html(tr.oid || '') + '" data-tip="' + tTip + '">');
+          out.push('<rect x="' + tL.toFixed(2) + '" y="' + yRectTop.toFixed(2) + '" width="' + (tR - tL).toFixed(2) + '" height="' + EXON_H + '" fill="#ffffff" fill-opacity="0.72" stroke="#0f766e" stroke-width="1.1" stroke-dasharray="3,2"/>');
+          out.push('</g>');
+        });
       }
     });
 
+    // Snap splice junction endpoints flush to the upper corners of exon/extension rectangles
     function resolve_corner_anchor(gPos, swNum) {
       var rawX = xOf(gPos);
       function snap_box(b) {
@@ -2441,19 +2524,22 @@ function render_spliceai2_sashimi() {
       for (var k = 0; k < exonBoxes.length; k++) {
         if (gPos > exonBoxes[k].gStart && gPos < exonBoxes[k].gEnd) return { x: Math.max(x0, Math.min(x1, rawX)), y: exonBoxes[k].yTop };
       }
-      return { x: Math.max(x0, Math.min(x1, rawX)), y: yBase - laneH * 0.36 };
+      return { x: Math.max(x0, Math.min(x1, rawX)), y: yBase };
     }
 
     var rawJxns = (isAlt ? C.altJxns : C.refJxns).filter(function(j) {
       var lo = Math.min(j.d, j.a), hi = Math.max(j.d, j.a);
-      var isChanged = isAlt && Math.abs(j.delta || 0) > 0.01;
+      var isChanged = isAlt && !j.unmeasured && Math.abs(j.delta || 0) > 0.01;
       return isChanged ? (hi >= gMin && lo <= gMax) : (lo >= gMin && hi <= gMax);
     });
     var jxns = assign_sai2_tiers(rawJxns);
     var placedBoxes = [], labelQueue = [];
 
     jxns.forEach(function(j) {
-      var swNum = 1.3 + 2.6 * Math.pow(Math.max(0.05, j.score), 2.1);
+      var isUnm = Boolean(j.unmeasured);
+      var isGhost = Boolean(j.lostGhost);
+      var scoreVal = isUnm ? 0.10 : (j.score || 0);
+      var swNum = isUnm ? 1.2 : (isGhost ? 1.5 : (1.3 + 2.6 * Math.pow(Math.max(0.05, scoreVal), 2.1)));
       var sw = swNum.toFixed(2);
       var aD = resolve_corner_anchor(j.d, swNum);
       var aA = resolve_corner_anchor(j.a, swNum);
@@ -2462,25 +2548,39 @@ function render_spliceai2_sashimi() {
       var px1 = pLeft.x, y1 = pLeft.y, px2 = pRight.x, y2 = pRight.y;
       if (px2 - px1 < 4) return;
 
+      // Cubic Bezier control y solved so midpoint B(0.5) hits apexY exactly: cy = (apexY - 0.125*(y1+y2)) / 0.75
       var tier = j._tier || 0;
-      var tierHeights = [laneH * 0.56, laneH * 0.74, laneH * 0.92];
-      var apexY = Math.min(Math.min(y1, y2) - (13 + tier * 15), yBase - tierHeights[tier]);
+      var tierHeights = [laneH * 0.56, laneH * 0.75, laneH * 0.93];
+      var apexY = isUnm
+        ? Math.min(Math.min(y1, y2) - 12, yBase - laneH * 0.44)
+        : Math.min(Math.min(y1, y2) - (13 + tier * 15), yBase - tierHeights[tier]);
       var cy = (apexY - 0.125 * (y1 + y2)) / 0.75;
-      var col = isAlt ? (j.col || baseCol) : baseCol;
-      var dStr = (isAlt && j.delta !== undefined)
-        ? (' (\u0394 ' + (j.delta >= 0 ? '+' : '') + j.delta.toFixed(2) + ', WT ' + j.ref.toFixed(2) + ' \u2192 MT ' + j.score.toFixed(2) + ')')
-        : (' (WT ' + j.score.toFixed(2) + ')');
-      var tip = (j.desc + ': ' + C.chrom + ':' + j.d.toLocaleString() + ' \u2192 ' + j.a.toLocaleString() + dStr).replace(/"/g, '&quot;');
-      var oidAttr = isAlt ? (j.oid || '') : '';
+      var col = isUnm ? '#94a3b8' : (isAlt ? (j.col || baseCol) : baseCol);
+      var dStr;
+      if (isUnm) {
+        dStr = ' \u2014 Not in Top-3 \u0394 (unscored in TSV)';
+      } else if (isAlt && j.delta !== undefined) {
+        dStr = ' (\u0394 ' + (j.delta >= 0 ? '+' : '') + j.delta.toFixed(2) + ', WT ' + j.ref.toFixed(2) + ' \u2192 MT ' + scoreVal.toFixed(2) + ')';
+      } else {
+        dStr = ' (WT ' + scoreVal.toFixed(2) + ')';
+      }
+      var tip = sai2_esc_html(j.desc + ': ' + C.chrom + ':' + j.d.toLocaleString() + ' \u2192 ' + j.a.toLocaleString() + dStr);
+      var oidAttr = sai2_esc_html(j.oid || '');
       var pathD = 'M ' + px1.toFixed(2) + ',' + y1.toFixed(2) + ' C ' + px1.toFixed(2) + ',' + cy.toFixed(2) + ' ' + px2.toFixed(2) + ',' + cy.toFixed(2) + ' ' + px2.toFixed(2) + ',' + y2.toFixed(2);
+      var grpCls = isGhost ? 'sai2-only-active sai2-interactive' : 'sai2-arc-grp sai2-interactive';
+      var dashAttr = (isUnm || isGhost) ? ' stroke-dasharray="4,3"' : '';
+      var opAttr = isUnm ? ' stroke-opacity="0.55"' : '';
+      var styleAttr = isGhost ? ' style="display:none;"' : '';
 
-      out.push('<g class="sai2-arc-grp sai2-interactive" data-oid="' + oidAttr + '" data-tip="' + tip + '">');
+      out.push('<g class="' + grpCls + '"' + styleAttr + ' data-oids="' + oidAttr + '" data-tip="' + tip + '">');
       out.push('<path d="' + pathD + '" fill="none" stroke="transparent" stroke-width="10"/>');
-      out.push('<path d="' + pathD + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '"/>');
+      out.push('<path d="' + pathD + '" fill="none" stroke="' + col + '" stroke-width="' + sw + '"' + dashAttr + opAttr + '/>');
       out.push('</g>');
 
+      // Never print numeric score badges on unmeasured RefSeq context arcs
+      if (isUnm) return;
       var isChanged = isAlt && Math.abs(j.delta || 0) > 0.01;
-      if (!isChanged && (px2 - px1) < 44) return;
+      if (!isChanged && !isGhost && (px2 - px1) < 44) return;
 
       var cands = [j.tPref || 0.50, 0.50, 0.35, 0.65, 0.26, 0.74];
       var chosen = null;
@@ -2493,51 +2593,75 @@ function render_spliceai2_sashimi() {
         }
       }
       if (chosen) {
-        placedBoxes.push(chosen);
-        labelQueue.push({ box: chosen, col: col, txt: j.score.toFixed(2), oid: oidAttr, tip: tip });
+        if (!isGhost) placedBoxes.push(chosen);
+        labelQueue.push({ box: chosen, col: col, txt: scoreVal.toFixed(2), oid: oidAttr, tip: tip, ghost: isGhost });
       }
     });
 
     labelQueue.forEach(function(item) {
       var b = item.box;
-      out.push('<g class="sai2-arc-grp sai2-interactive" data-oid="' + item.oid + '" data-tip="' + item.tip + '">');
+      var cls = item.ghost ? 'sai2-only-active sai2-interactive' : 'sai2-arc-grp sai2-interactive';
+      var st = item.ghost ? ' style="display:none;"' : '';
+      out.push('<g class="' + cls + '"' + st + ' data-oids="' + item.oid + '" data-tip="' + item.tip + '">');
       out.push('<rect x="' + (b.cx - 15).toFixed(1) + '" y="' + (b.cy - 7.5).toFixed(1) + '" width="30" height="15" rx="2" fill="#ffffff" fill-opacity="0.96"/>');
       out.push('<text x="' + b.cx.toFixed(1) + '" y="' + (b.cy + 3.5).toFixed(1) + '" text-anchor="middle" font-family="Arial,sans-serif" font-size="10.5" font-weight="700" fill="' + item.col + '">' + item.txt + '</text>');
       out.push('</g>');
     });
   }
 
-  draw_track(118, 90, true);
-  draw_track(222, 86, false);
-  out.push('<text x="18" y="132" text-anchor="middle" font-family="Arial,sans-serif" font-size="11" fill="#444444" transform="rotate(-90 18 132)">Predicted usage</text>');
+  draw_track(116, 88, true);
+  draw_track(216, 84, false);
 
-  var sBase = 278, sH = 38;
+  // 1D Sites (ALT) track: strict 0.0-1.0 Y-axis for real TSV 1D scores only
+  var sBase = 278, sH = 42;
   out.push('<line x1="' + x0 + '" y1="' + (sBase - sH) + '" x2="' + x0 + '" y2="' + sBase + '" stroke="#333333" stroke-width="1" shape-rendering="crispEdges"/>');
   out.push('<line x1="' + x0 + '" y1="' + sBase + '" x2="' + x1 + '" y2="' + sBase + '" stroke="#bbbbbb" stroke-width="1" shape-rendering="crispEdges"/>');
-  [0.0, 1.0].forEach(function(v) {
+  [0.0, 0.5, 1.0].forEach(function(v) {
     var ty = sBase - v * sH;
     out.push('<line x1="' + (x0 - 4) + '" y1="' + ty.toFixed(1) + '" x2="' + x0 + '" y2="' + ty.toFixed(1) + '" stroke="#333333" stroke-width="1"/>');
-    out.push('<text x="' + (x0 - 7) + '" y="' + (ty + 3.5).toFixed(1) + '" text-anchor="end" font-family="Arial,sans-serif" font-size="10.5" fill="#444444">' + v.toFixed(1) + '</text>');
+    out.push('<text x="' + (x0 - 7) + '" y="' + (ty + 3.5).toFixed(1) + '" text-anchor="end" font-family="Arial,sans-serif" font-size="10" fill="#444444">' + v.toFixed(1) + '</text>');
   });
   out.push('<text x="' + (x0 + 8) + '" y="' + (sBase - sH + 9) + '" font-family="Arial,sans-serif" font-size="11" font-weight="700" fill="#333333">1D Sites (ALT)</text>');
-  out.push('<line x1="' + (x1 - 142) + '" y1="' + (sBase - sH + 5) + '" x2="' + (x1 - 130) + '" y2="' + (sBase - sH + 5) + '" stroke="#15803d" stroke-width="2"/><text x="' + (x1 - 126) + '" y="' + (sBase - sH + 9) + '" font-family="Arial,sans-serif" font-size="10.5" fill="#333333">Donor</text>');
-  out.push('<line x1="' + (x1 - 76) + '" y1="' + (sBase - sH + 5) + '" x2="' + (x1 - 64) + '" y2="' + (sBase - sH + 5) + '" stroke="#b91c1c" stroke-width="2"/><text x="' + (x1 - 60) + '" y="' + (sBase - sH + 9) + '" font-family="Arial,sans-serif" font-size="10.5" fill="#333333">Acceptor</text>');
+  out.push('<line x1="' + (x1 - 196) + '" y1="' + (sBase - sH + 5) + '" x2="' + (x1 - 184) + '" y2="' + (sBase - sH + 5) + '" stroke="#15803d" stroke-width="2"/><text x="' + (x1 - 180) + '" y="' + (sBase - sH + 9) + '" font-family="Arial,sans-serif" font-size="10.5" fill="#333333">Donor</text>');
+  out.push('<line x1="' + (x1 - 134) + '" y1="' + (sBase - sH + 5) + '" x2="' + (x1 - 122) + '" y2="' + (sBase - sH + 5) + '" stroke="#b91c1c" stroke-width="2"/><text x="' + (x1 - 118) + '" y="' + (sBase - sH + 9) + '" font-family="Arial,sans-serif" font-size="10.5" fill="#333333">Acceptor</text>');
+  out.push('<line x1="' + (x1 - 56) + '" y1="' + (sBase - sH + 5) + '" x2="' + (x1 - 44) + '" y2="' + (sBase - sH + 5) + '" stroke="#555555" stroke-width="1.6" stroke-dasharray="2.5,2"/><text x="' + (x1 - 40) + '" y="' + (sBase - sH + 9) + '" font-family="Arial,sans-serif" font-size="10.5" fill="#555555">WT</text>');
 
   C.sites1D.filter(function(s) { return s.pos >= gMin && s.pos <= gMax; }).forEach(function(s) {
     var sx = xOf(s.pos);
+    var oidsAttr = sai2_esc_html((s.oids || []).join(','));
+    if (s.unmeasured) {
+      // Unscored canonical RefSeq boundary: tiny neutral tick below 0.0 (never a fake score bar)
+      var uName = s.type === 'don' ? "Canonical 5'ss" : "Canonical 3'ss";
+      var uTip = sai2_esc_html(uName + ' (Exon ' + s.exon + ', ' + C.chrom + ':' + s.pos.toLocaleString() + ') \u2014 Not in Top-3 1D \u0394 (unscored in TSV)');
+      out.push('<g class="sai2-arc-grp sai2-interactive" data-oids="' + oidsAttr + '" data-tip="' + uTip + '">');
+      out.push('<rect x="' + (sx - 5).toFixed(1) + '" y="' + (sBase - 2) + '" width="10" height="10" fill="transparent"/>');
+      out.push('<line x1="' + sx.toFixed(1) + '" y1="' + sBase + '" x2="' + sx.toFixed(1) + '" y2="' + (sBase + 4.5) + '" stroke="#94a3b8" stroke-width="1.6"/>');
+      out.push('</g>');
+      return;
+    }
+
     var col = s.type === 'don' ? '#15803d' : '#b91c1c';
     var name = s.type === 'don' ? "Donor 5'ss" : "Acceptor 3'ss";
     var d = s.alt - s.ref;
-    var tip = '1D ' + name + ' (' + C.chrom + ':' + s.pos.toLocaleString() + ') \u2014 WT ' + s.ref.toFixed(2) + ' \u2192 MT ' + s.alt.toFixed(2) + ' (\u0394 ' + (d >= 0 ? '+' : '') + d.toFixed(2) + ')';
-    out.push('<g class="sai2-arc-grp sai2-interactive" data-oid="' + (s.oid || '') + '" data-tip="' + tip + '">');
-    out.push('<rect x="' + (sx - 6).toFixed(1) + '" y="' + (sBase - sH) + '" width="12" height="' + sH + '" fill="transparent"/>');
+    var tip = sai2_esc_html('1D ' + name + ' (' + C.chrom + ':' + s.pos.toLocaleString() + ') \u2014 WT ' + s.ref.toFixed(2) + ' \u2192 MT ' + s.alt.toFixed(2) + ' (\u0394 ' + (d >= 0 ? '+' : '') + d.toFixed(2) + ')');
+    out.push('<g class="sai2-arc-grp sai2-interactive" data-oids="' + oidsAttr + '" data-tip="' + tip + '">');
+    out.push('<rect x="' + (sx - 6).toFixed(1) + '" y="' + (sBase - sH) + '" width="12" height="' + (sH + 4) + '" fill="transparent"/>');
     if (Math.abs(d) >= 0.05) {
-      out.push('<line x1="' + (sx - 2.5).toFixed(1) + '" y1="' + sBase + '" x2="' + (sx - 2.5).toFixed(1) + '" y2="' + (sBase - s.ref * sH).toFixed(1) + '" stroke="' + col + '" stroke-opacity="0.30" stroke-width="1.8"/>');
+      var wx = s.alt >= 0.03 ? (sx - 2.5) : sx;
+      var wy = sBase - s.ref * sH;
+      out.push('<line x1="' + wx.toFixed(1) + '" y1="' + sBase + '" x2="' + wx.toFixed(1) + '" y2="' + wy.toFixed(1) + '" stroke="' + col + '" stroke-opacity="0.65" stroke-width="1.6" stroke-dasharray="2.5,2"/>');
+      out.push('<line x1="' + (wx - 2.2).toFixed(1) + '" y1="' + wy.toFixed(1) + '" x2="' + (wx + 2.2).toFixed(1) + '" y2="' + wy.toFixed(1) + '" stroke="' + col + '" stroke-opacity="0.75" stroke-width="1.4"/>');
     }
-    out.push('<line x1="' + sx.toFixed(1) + '" y1="' + sBase + '" x2="' + sx.toFixed(1) + '" y2="' + (sBase - s.alt * sH).toFixed(1) + '" stroke="' + col + '" stroke-width="2.2"/>');
+    if (s.alt >= 0.03) {
+      out.push('<line x1="' + sx.toFixed(1) + '" y1="' + sBase + '" x2="' + sx.toFixed(1) + '" y2="' + (sBase - s.alt * sH).toFixed(1) + '" stroke="' + col + '" stroke-width="2.2"/>');
+    } else if (d <= -0.05) {
+      // Hollow circle at 0.0 makes complete splice-site loss unmistakable
+      out.push('<circle cx="' + sx.toFixed(1) + '" cy="' + (sBase - 2).toFixed(1) + '" r="2.6" fill="#ffffff" stroke="' + col + '" stroke-width="1.6"/>');
+    }
     out.push('</g>');
   });
 
+  // Bottom RefSeq gene model track
   var gY = 308;
   if (xOf.visExons.length) {
     var gxs = [];
@@ -2577,8 +2701,11 @@ function render_spliceai2_sashimi() {
       var px2 = Math.min(x1, Math.max(xOf(ex.start), xOf(ex.end)));
       var w = Math.max(6, px2 - px1);
       if (ex.pseudo) {
-        out.push('<rect x="' + px1.toFixed(1) + '" y="' + (gY - 6) + '" width="' + w.toFixed(1) + '" height="12" fill="#fff5f5" stroke="#c53030" stroke-width="1.4" stroke-dasharray="3,2"/>');
-        out.push('<text x="' + ((px1 + px2) / 2).toFixed(1) + '" y="' + (gY + 21) + '" text-anchor="middle" font-family="Arial,sans-serif" font-size="10.5" font-weight="700" fill="#c53030">Pseudo-exon</text>');
+        var pCol = ex.col || '#c53030';
+        out.push('<g class="sai2-arc-grp" data-oids="' + sai2_esc_html(ex.oid || '') + '">');
+        out.push('<rect x="' + px1.toFixed(1) + '" y="' + (gY - 6) + '" width="' + w.toFixed(1) + '" height="12" fill="#fff5f5" stroke="' + pCol + '" stroke-width="1.4" stroke-dasharray="3,2"/>');
+        out.push('<text x="' + ((px1 + px2) / 2).toFixed(1) + '" y="' + (gY + 21) + '" text-anchor="middle" font-family="Arial,sans-serif" font-size="10.5" font-weight="700" fill="' + pCol + '">Pseudo-exon</text>');
+        out.push('</g>');
       } else {
         var eh = ex.cds ? 13 : 7;
         out.push('<rect x="' + px1.toFixed(1) + '" y="' + (gY - eh / 2).toFixed(1) + '" width="' + w.toFixed(1) + '" height="' + eh + '" fill="#1e293b"/>');
@@ -2589,6 +2716,7 @@ function render_spliceai2_sashimi() {
 
   svg.innerHTML = out.join('');
   apply_sai2_outcome_opacity();
+  update_sai2_default_readout();
 
   var tipEl = document.getElementById('sai2_hover_tip');
   var readout = document.getElementById('sai2_readout_left');
@@ -2597,17 +2725,23 @@ function render_spliceai2_sashimi() {
       tipEl.textContent = el.dataset.tip;
       tipEl.style.display = 'block';
       if (readout) readout.textContent = el.dataset.tip;
-      if (el.dataset.oid) { sai2_state.hoverOid = el.dataset.oid; apply_sai2_outcome_opacity(); }
+      if (el.dataset.oids) {
+        var oids = el.dataset.oids.split(',');
+        if (sai2_state.filterOid === 'all' || oids.indexOf(sai2_state.filterOid) === -1) {
+          if (oids[0]) { sai2_state.hoverOid = oids[0]; apply_sai2_outcome_opacity(); }
+        }
+      }
     });
     el.addEventListener('mousemove', function(ev) {
       var r = svg.parentElement.getBoundingClientRect();
-      tipEl.style.left = Math.min(r.width - 320, Math.max(6, ev.clientX - r.left + 12)) + 'px';
+      tipEl.style.left = Math.max(6, Math.min(r.width - 320, ev.clientX - r.left + 12)) + 'px';
       tipEl.style.top = Math.max(4, ev.clientY - r.top - 36) + 'px';
     });
     el.addEventListener('mouseleave', function() {
       tipEl.style.display = 'none';
       sai2_state.hoverOid = null;
       apply_sai2_outcome_opacity();
+      update_sai2_default_readout();
     });
   });
 }
@@ -2616,7 +2750,22 @@ function apply_sai2_outcome_opacity() {
   if (!sai2_state) return;
   var target = sai2_state.hoverOid || (sai2_state.filterOid !== 'all' ? sai2_state.filterOid : null);
   document.querySelectorAll('#sai2_svg .sai2-arc-grp').forEach(function(g) {
-    if (!target || !g.dataset.oid) g.style.opacity = '1';
-    else g.style.opacity = (g.dataset.oid === target) ? '1' : '0.15';
+    if (!target) {
+      g.style.opacity = '1';
+    } else {
+      var oids = g.dataset.oids ? g.dataset.oids.split(',') : [];
+      g.style.opacity = (oids.indexOf(target) !== -1) ? '1' : '0.15';
+    }
+  });
+  document.querySelectorAll('#sai2_svg .sai2-only-active').forEach(function(g) {
+    var oids = g.dataset.oids ? g.dataset.oids.split(',') : [];
+    g.style.display = (target && oids.indexOf(target) !== -1) ? 'inline' : 'none';
+  });
+  document.querySelectorAll('#sai2_svg .sai2-canon-exon[data-skipped-by]').forEach(function(r) {
+    var oids = r.dataset.skippedBy.split(',');
+    var isSkipped = Boolean(target && oids.indexOf(target) !== -1);
+    r.setAttribute('fill-opacity', isSkipped ? '0.22' : '0.80');
+    r.setAttribute('stroke-opacity', isSkipped ? '0.90' : '0');
+    r.setAttribute('stroke-dasharray', isSkipped ? '3,2' : '');
   });
 }

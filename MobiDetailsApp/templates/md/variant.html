@@ -1370,7 +1370,7 @@
 				{% endif %}
 				{% if internal_data.splicingPredictions.spliceai2Visual is not none and internal_data.splicingPredictions.spliceai2Visual.full6 %}
 				<div class="w3-col m4">
-					<span class="w3-button w3-blue w3-ripple w3-hover-light-blue w3-padding-16 w3-large" onclick="$('#spliceai2_detailed').toggle();" title="Toggle full Top-3 predictions of SpliceAI2" style="width:100%">Toggle full SpliceAI2 results</span>
+					<span class="w3-button w3-blue w3-ripple w3-hover-light-blue w3-padding-16 w3-large" onclick="toggle_spliceai2_detailed();" title="Toggle full Top-3 predictions of SpliceAI2" style="width:100%">Toggle full SpliceAI2 results</span>
 				</div>
 				{% endif %}
 			</div>
@@ -1540,7 +1540,7 @@
 			{{ section_subtitle('spliceai2_visual_subtitle', 'SpliceAI2-visual results') }}
 			{% if internal_data.splicingPredictions.spliceai2Visual is not none and not internal_data.splicingPredictions.spliceai2Visual.zeroDefault %}
 				{{ content('SpliceAI2-visual displays pre-computed 2D splice junction and 1D splice site usage predictions across the transcript (+/- 32,768 bp window).<br /><span class="a_like" id="sai2_visual_show" onclick="content_toggle(\'spliceai2_visual_description\', \'sai2_visual_show\');">Show More...</span>') }}
-				{{ content_id('spliceai2_visual_description', '<ul><li><strong>Mutant (ALT)</strong> and <strong>Wild-Type (REF)</strong> display predicted junction usage scores in [0, 1] (cube-root transformed RNA-seq usage).</li><li><strong>Red arcs</strong> indicate the primary gained aberrant junction; <strong>teal arcs</strong> indicate a secondary competing outcome when present; <strong>blue / grey arcs</strong> indicate canonical junctions.</li><li>Use <strong>Zoom &minus; / + / Reset / All exons</strong> (or <code>Ctrl + mouse wheel</code> and horizontal drag) to inspect flanking exons across the +/- 32.7 kb window or zoom into a specific junction.</li></ul>') }}
+				{{ content_id('spliceai2_visual_description', '<ul><li><strong>Mutant (ALT)</strong> and <strong>Wild-Type (REF)</strong> display pre-computed 2D junction usage scores in [0, 1] (cube-root transformed RNA-seq usage). Exon rectangles are fixed-height RefSeq structural references (not RNA-seq coverage).</li><li><strong>Red arcs</strong> indicate the primary gained aberrant junction; <strong>teal arcs</strong> indicate secondary competing outcomes; <strong>solid blue/grey arcs</strong> show TSV-scored canonical junctions; <strong>dashed grey arcs</strong> mark annotated RefSeq junctions absent from the Top-3 &Delta; TSV (unscored).</li><li><strong>1D Sites (ALT)</strong> shows only real TSV-scored donor (green) and acceptor (red) sites above 0.0; dashed bars with top caps show WT scores when |&Delta;| &ge; 0.05 (hollow circle at 0.0 for complete loss); small grey ticks below 0.0 mark unscored RefSeq boundaries.</li><li>Use <strong>Zoom &minus; / + / Reset / All exons</strong> (or <code>Ctrl + mouse wheel</code> and horizontal drag) to inspect flanking exons across the +/- 32.7 kb window.</li></ul>') }}
 				<div id="sai2_visual_block">
 					<div class="w3-row-padding" style="width:90%;margin:6px auto;">
 						<div class="w3-col m5">
@@ -1571,7 +1571,7 @@
 					</div>
 				</div>
 				<script>
-					var sai2_visual_data = {{ internal_data.splicingPredictions.spliceai2Visual | tojson }};
+					var sai2_visual_data = {{ internal_data.splicingPredictions.spliceai2Visual.plotData | tojson }};
 				</script>
 			{% else %}
 				{{ info('No splicing change predicted by SpliceAI2 on this transcript (<strong>summary score = 0.00</strong>).') }}
