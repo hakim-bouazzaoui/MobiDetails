@@ -797,7 +797,10 @@ def max_val(iterator, i=2):
 
 def get_value_from_tabix_file(text, tabix_file, var, variant_features, db=None):
     # open a file with tabix and look for a record:
-    tb = tabix.open(tabix_file)
+    try:
+        tb = tabix.open(tabix_file)
+    except tabix.TabixError:
+        return 'Match failed in {}'.format(text)
     query = "{0}:{1}-{2}".format(var['chr'], var['pos'], var['pos'])
     # for metadome we query the codon
     # by adding +1 for the second position we capture the correct line
