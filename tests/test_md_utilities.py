@@ -1661,6 +1661,106 @@ def test_is_coding_gene(app, gene_symbol, gene_info, is_coding):
 def test_check_position_in_bed(chromosome, position, strand, is_inbed):
     assert md_utilities.check_position_in_bed(md_utilities.local_files['exons_enhancers']['abs_path'], chromosome, position, strand) == is_inbed
 
+
+def _make_sai2_row(chrom, pos, ref, alt, strand, summary='0.00', overrides=None):
+    row = [chrom, str(pos), ref, alt, strand]
+    # 4 x 12-col 1D blocks: 3 deltas, 3 refs, 3 alts, 3 dists
+    for _ in range(4):
+        row.extend(['-0.0', '-0.0', '-0.0', '0.0', '0.0', '0.0', '0.0', '0.0', '0.0', '-32761', '-32761', '-32761'])
+    # 2 x 15-col 2D blocks: 3 deltas, 3 refs, 3 alts, 3 d_dists, 3 a_dists
+    for _ in range(2):
+        row.extend(['-0.0', '-0.0', '-0.0', '0.0', '0.0', '0.0', '0.0', '0.0', '0.0',
+                    '-32761', '-32761', '-32761', '-32761', '-32761', '-32761'])
+    row.append(str(summary))
+    if overrides:
+        for idx, val in overrides.items():
+            row[idx] = str(val)
+    return row
+
+
+def test_parse_spliceai2_record_minus_strand_and_skipping():
+    # Minus-strand 3-exon gene: Ex1 (5000..5100), Ex2 (3000..3119, 120 bp), Ex3 (1000..1100)
+    # Canonical STAR intron anchors on '-' strand: Ex1 c5=4999; Ex2 c3=3120, c5=2999; Ex3 c3=1101
+    vv_tx = {
+        'tx_start': 1000,
+        'tx_end': 5100,
+        'exons': [
+            {'num': 1, 'start': 5000, 'end': 5100},
+            {'num': 2, 'start': 3000, 'end': 3119},
+            {'num': 3, 'start': 1000, 'end': 1100},
+        ]
+    }
+    pos = 3120
+    row = _make_sai2_row('chr3', pos, 'T', 'C', '-', summary='0.72', overrides={
+        41: '0.72', 44: '0.96', 47: '0.24', 50: '0',
+        53: '0.45', 56: '0.01', 59: '0.46', 62: '1879', 65: '12',
+        54: '0.31', 57: '0.02', 60: '0.33', 63: '1879', 66: '-2019',
+        68: '0.51', 71: '0.95', 74: '0.44', 77: '1879', 80: '0',
+    })
+    res = md_utilities.parse_spliceai2_record(row, pos, 'T', 'C', '-', vv_tx, 'NM_000001.1', 'c.101-1A>G')
+    assert res is not None
+    assert res['zeroDefault'] is False
+    assert res['top1DTag'] == 'AL, +0'
+    feats = [o['feat'] for o in res['outcomes']]
+    assert any("Cryptic 3'ss (Exon 2)" in f for f in feats)
+    assert any('Exon 2 skipping' in f for f in feats)
+    assert any('Canonical loss (Exon 1->Exon 2)' in f for f in feats)
+    loss_out = [o for o in res['outcomes'] if 'Canonical loss' in o['feat']][0]
+    assert loss_out['jDelta'] == '-0.51'
+    assert loss_out['sDelta'] == '-0.72'
+    assert res['full6'][0]['ranks'] == [None, None, None]
+    assert res['full6'][3]['ranks'][0]['delta'] == '-0.72'
+    assert res['full6'][3]['ranks'][1] is None
+
+
+def test_parse_spliceai2_record_pseudo_exon_and_guards():
+    # Plus-strand 2-exon gene: Ex1 (1000..1100, c5=1101), Ex2 (5000..5100, c3=4999)
+    vv_tx = {
+        'tx_start': 1000,
+        'tx_end': 5100,
+        'exons': [
+            {'num': 1, 'start': 1000, 'end': 1100},
+            {'num': 2, 'start': 5000, 'end': 5100},
+        ]
+    }
+    pos = 2597
+    row_pe = _make_sai2_row('chr10', pos, 'C', 'T', '+', summary='0.64', overrides={
+        5: '0.64', 8: '0.02', 11: '0.66', 14: '0',
+        53: '0.58', 56: '0.01', 59: '0.59', 62: str(1101 - pos), 65: str(2500 - pos),
+        54: '0.61', 57: '0.01', 60: '0.62', 63: '0', 66: str(4999 - pos),
+    })
+    res_pe = md_utilities.parse_spliceai2_record(row_pe, pos, 'C', 'T', '+', vv_tx, 'NM_000002.1')
+    assert any('Cryptic exon (Exon 1-Exon 2)' in o['feat'] for o in res_pe['outcomes'])
+    assert any('+96 bp intronic inclusion' in o['desc'] for o in res_pe['outcomes'])
+    assert any(e.get('pseudo') and e['start'] == 2501 and e['end'] == 2596 for e in res_pe['exons'])
+
+    row_oob = _make_sai2_row('chr10', 800, 'A', 'G', '+', summary='0.40', overrides={
+        5: '0.40', 8: '0.0', 11: '0.40', 14: '0',
+    })
+    res_oob = md_utilities.parse_spliceai2_record(row_oob, 800, 'A', 'G', '+', vv_tx, 'NM_000002.1')
+    assert res_oob['outcomes'][0]['feat'].startswith('Outside NM_000002.1 bounds')
+
+    row_ins = _make_sai2_row('chr10', 2000, 'A', 'AGGTAA', '+', summary='0.55', overrides={
+        53: '0.55', 56: '0.0', 59: '0.55', 62: '0', 65: str(4999 - 2000),
+    })
+    res_ins = md_utilities.parse_spliceai2_record(row_ins, 2000, 'A', 'AGGTAA', '+', vv_tx, 'NM_000002.1')
+    assert res_ins['outcomes'][0]['feat'] == 'Intra-insertion junction gain:'
+
+    vv_wide = {
+        'tx_start': 1000,
+        'tx_end': 90000,
+        'exons': [
+            {'num': 1, 'start': 1000, 'end': 1100},
+            {'num': 2, 'start': 40000, 'end': 40100},
+            {'num': 3, 'start': 89900, 'end': 90000},
+        ]
+    }
+    row_win = _make_sai2_row('chr10', 40101, 'G', 'A', '+', summary='0.60', overrides={
+        68: '0.60', 71: '0.95', 74: '0.35', 77: '0', 80: str(89899 - 40101),
+    })
+    res_win = md_utilities.parse_spliceai2_record(row_win, 40101, 'G', 'A', '+', vv_wide, 'NM_000003.1')
+    assert 'beyond +/-32.7 kb window' in res_win['outcomes'][0]['desc']
+
 ## Deprecated - function managed by missense_visual API, not used in MobiDetails anymore
 
 # @pytest.mark.parametrize(('file', 'chrom', 'start', 'end', 'gene_symbol', 'refseq', 'var_pos', 'searched_score', 'searched_field'), (
