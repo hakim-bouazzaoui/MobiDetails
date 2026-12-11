@@ -2225,8 +2225,15 @@ function init_spliceai2_visual(data) {
       var out_item = data.outcomes[i];
       var opt = document.createElement('option');
       opt.value = out_item.id;
-      var suffix = (out_item.jDelta && out_item.jDelta !== '-') ? (' (' + out_item.jDelta + ')') : '';
-      opt.textContent = out_item.feat.replace(/:$/, '') + suffix;
+      var score_tag = '';
+      if (out_item.jDelta && out_item.jDelta !== '-') {
+        score_tag = ' [' + out_item.jDelta + ']';
+      }
+      else if (out_item.sDelta && out_item.sDelta !== '-') {
+        score_tag = ' [' + out_item.sDelta + ']';
+      }
+      var label_txt = out_item.optLabel || out_item.feat.replace(/:$/, '');
+      opt.textContent = label_txt + score_tag;
       outcome_select.appendChild(opt);
     }
     outcome_select.addEventListener('change', function(ev) {
@@ -2331,6 +2338,56 @@ function full_spliceai2_zoom() {
   sai2_state.view_min = sai2_state.data.fullRegion[0];
   sai2_state.view_max = sai2_state.data.fullRegion[1];
   render_spliceai2_sashimi();
+}
+
+// Export the exact currently displayed Sashimi view (filter, scale, and zoom) as a standalone SVG file
+function download_spliceai2_svg() {
+  var svg = document.getElementById('sai2_svg');
+  if (!svg || !sai2_state) {
+    return;
+  }
+  var clone = svg.cloneNode(true);
+  clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+  clone.setAttribute('width', '980');
+  clone.setAttribute('height', '338');
+  clone.removeAttribute('style');
+
+  // prepend a crisp white background so standalone viewers do not render transparency as dark
+  var bg_rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+  bg_rect.setAttribute('x', '0');
+  bg_rect.setAttribute('y', '0');
+  bg_rect.setAttribute('width', '980');
+  bg_rect.setAttribute('height', '338');
+  bg_rect.setAttribute('fill', '#ffffff');
+  clone.insertBefore(bg_rect, clone.firstChild);
+
+  var serializer = new XMLSerializer();
+  var svg_str = '<?xml version="1.0" encoding="UTF-8"?>\n' + serializer.serializeToString(clone);
+  var blob = new Blob([svg_str], { type: 'image/svg+xml;charset=utf-8' });
+  var url = URL.createObjectURL(blob);
+
+  var base_name = '';
+  var nom_el = document.getElementById('hgvs_nm_nom');
+  if (nom_el && nom_el.textContent) {
+    base_name = nom_el.textContent.trim();
+  }
+  else {
+    base_name = sai2_state.data.cName || 'spliceai2_visual';
+  }
+  if (sai2_state.filter_oid && sai2_state.filter_oid !== 'all') {
+    base_name += '_' + sai2_state.filter_oid;
+  }
+  var safe_name = base_name.replace(/[^A-Za-z0-9._+-]+/g, '_') + '_spliceai2.svg';
+
+  var link = document.createElement('a');
+  link.href = url;
+  link.download = safe_name;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(function() {
+    URL.revokeObjectURL(url);
+  }, 500);
 }
 
 // Piecewise genomic-to-pixel scale: compresses long introns logarithmically and flips '-' strand to 5' -> 3'

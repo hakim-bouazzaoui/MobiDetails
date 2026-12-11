@@ -19,7 +19,7 @@
 	unlink igv.min.js.map
 	ln -s igv.${VERSION}.min.js.map igv.min.js.map
 	-->
-	<script src="{{ url_for('static', filename='javascript/md_variant.js') }}?20261211" type="text/javascript"></script>
+	<script src="{{ url_for('static', filename='javascript/md_variant.js') }}?20261211b" type="text/javascript"></script>
 {% endblock %}
 {% block content %}
 	<!--left menu (hidden at first)-->
@@ -1553,8 +1553,8 @@
 						<div class="sai2-ctrl sai2-ctrl-scale">
 							<label for="sai2_scale_select" class="sai2-ctrl-label"><i class="fa fa-arrows-h"></i> Scale:</label>
 							<select id="sai2_scale_select" class="sai2-select" title="Choose coordinate scaling">
-								<option value="compressed" selected="selected">Compressed introns (5' &rarr; 3')</option>
-								<option value="genomic">Linear genomic (GRCh38)</option>
+								<option value="compressed" selected="selected">Compressed view (5' &rarr; 3')</option>
+								<option value="genomic">True genomic scale (GRCh38)</option>
 							</select>
 						</div>
 						<div class="sai2-zoom-group" title="Zoom in/out across exons (or Ctrl + wheel and horizontal drag)">
@@ -1562,6 +1562,7 @@
 							<button type="button" class="sai2-zoom-btn" onclick="zoom_spliceai2_plot(1/1.45);" title="Zoom in"><i class="fa fa-search-plus"></i></button>
 							<button type="button" class="sai2-zoom-btn" onclick="reset_spliceai2_zoom();" title="Reset auto-fit">Reset</button>
 							<button type="button" class="sai2-zoom-btn" onclick="full_spliceai2_zoom();" title="View all local exons">All exons</button>
+							<button type="button" class="sai2-zoom-btn" onclick="download_spliceai2_svg();" title="Download current view as SVG"><i class="fa fa-download"></i> SVG</button>
 						</div>
 					</div>
 					<div id="sai2_plot_wrap">

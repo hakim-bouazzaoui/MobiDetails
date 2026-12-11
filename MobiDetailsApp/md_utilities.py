@@ -3624,6 +3624,13 @@ def parse_spliceai2_record(record, pos, ref, alt, strand, vv_tx_info, transcript
             return 'multiple of 3 bp, frame-preserving length'
         return 'not a multiple of 3 bp, frameshift if coding'
 
+    def get_short_phase(nt_delta):
+        if is_non_coding:
+            return 'non-coding'
+        if abs(nt_delta) % 3 == 0:
+            return 'in-frame'
+        return 'frameshift'
+
     def match_1d_site(typed_targets, expected_sign):
         # match exact (0 bp), typed (don/acc), same-polarity 1D site >= 0.05 (avoids micro-noise like -0.02 DL)
         best_site = None
@@ -3728,6 +3735,10 @@ def parse_spliceai2_record(record, pos, ref, alt, strand, vv_tx_info, transcript
                             'id': outcome_id,
                             'feat': 'Cryptic exon (Exon {0}-Exon {1}):'.format(
                                 tx_exons[donor_idx]['num'], tx_exons[acceptor_idx]['num']
+                            ),
+                            'optLabel': 'Pseudo-exon Exon {0}\u2013{1} (+{2} bp, {3})'.format(
+                                tx_exons[donor_idx]['num'], tx_exons[acceptor_idx]['num'],
+                                mrna_bp, get_short_phase(mrna_bp)
                             ),
                             'jDelta': '+{0:.2f}'.format(max_delta),
                             'jColor': get_splice_predictor_color('spliceai2', max_delta),
@@ -3839,6 +3850,7 @@ def parse_spliceai2_record(record, pos, ref, alt, strand, vv_tx_info, transcript
                         })
 
             phase_tag = ''
+            opt_label = ''
             if donor_outside and acceptor_outside:
                 feat = 'Out-of-bounds junction:'
                 desc = '{0}:{1}->{2} falls outside transcript span ({0}:{3}-{4})'.format(
@@ -3871,6 +3883,9 @@ def parse_spliceai2_record(record, pos, ref, alt, strand, vv_tx_info, transcript
                 feat = 'Canonical reinforcement (Exon {0}->Exon {1}):'.format(
                     tx_exons[donor_idx]['num'], tx_exons[acceptor_idx]['num']
                 )
+                opt_label = 'Canonical reinforcement (Exon {0}\u2192{1})'.format(
+                    tx_exons[donor_idx]['num'], tx_exons[acceptor_idx]['num']
+                )
                 if hidden_loss:
                     desc = '{0}:{1}->{2}, 0 bp change on this transcript (unannotated intronic site loss - check alternative isoforms)'.format(
                         chrom, jg['dPos'], jg['aPos']
@@ -3889,8 +3904,10 @@ def parse_spliceai2_record(record, pos, ref, alt, strand, vv_tx_info, transcript
                 net_bp = donor_net + acceptor_net - del_bp
                 if len(skipped_exons) == 1:
                     skip_label = 'Exon {0}'.format(skipped_exons[0]['num'])
+                    skip_opt = skip_label
                 else:
                     skip_label = 'Exons {0}-{1}'.format(skipped_exons[0]['num'], skipped_exons[-1]['num'])
+                    skip_opt = 'Exons {0}\u2013{1}'.format(skipped_exons[0]['num'], skipped_exons[-1]['num'])
                 feat_extra = []
                 desc_extra = ''
                 if donor_net:
@@ -3906,9 +3923,15 @@ def parse_spliceai2_record(record, pos, ref, alt, strand, vv_tx_info, transcript
                 if feat_extra:
                     feat = '{0} skipping + {1}:'.format(skip_label, ' + '.join(feat_extra))
                     net_str = ', net {0} bp'.format(_sai2_signed_int(net_bp))
+                    opt_label = '{0} skipping + {1} ({2} bp, {3})'.format(
+                        skip_opt, ' + '.join(feat_extra), _sai2_signed_int(net_bp), get_short_phase(net_bp)
+                    )
                 else:
                     feat = '{0} skipping:'.format(skip_label)
                     net_str = ''
+                    opt_label = '{0} skipping (-{1} bp, {2})'.format(
+                        skip_opt, del_bp, get_short_phase(net_bp)
+                    )
                 desc = '{0}:{1}->{2}, -{3} bp deletion of {4}{5}{6}'.format(
                     chrom, jg['dPos'], jg['aPos'], del_bp, skip_label, desc_extra, net_str
                 )
@@ -3918,10 +3941,16 @@ def parse_spliceai2_record(record, pos, ref, alt, strand, vv_tx_info, transcript
                 shift_bp = acceptor_shift + acceptor_ext_adj
                 if shift_bp > 0:
                     kind_txt = '+{0} bp exon extension'.format(shift_bp)
+                    kind_short = 'extension'
                 else:
                     kind_txt = '{0} bp exon truncation'.format(shift_bp)
+                    kind_short = 'truncation'
                 site_prefix = 'Alternative' if jg['ref'] >= 0.10 else 'Cryptic'
+                site_short = 'alt.' if jg['ref'] >= 0.10 else 'cryptic'
                 feat = '{0} 3\'ss (Exon {1}, {2} bp):'.format(site_prefix, ex_num, _sai2_signed_int(shift_bp))
+                opt_label = "Exon {0} {1} ({2} bp, {3} 3'ss, {4})".format(
+                    ex_num, kind_short, _sai2_signed_int(shift_bp), site_short, get_short_phase(shift_bp)
+                )
                 desc = '{0}:{1}->{2}, {3} at Exon {4} 3\'ss'.format(
                     chrom, jg['dPos'], jg['aPos'], kind_txt, ex_num
                 )
@@ -3931,10 +3960,16 @@ def parse_spliceai2_record(record, pos, ref, alt, strand, vv_tx_info, transcript
                 shift_bp = donor_shift + donor_ext_adj
                 if shift_bp > 0:
                     kind_txt = '+{0} bp exon extension'.format(shift_bp)
+                    kind_short = 'extension'
                 else:
                     kind_txt = '{0} bp exon truncation'.format(shift_bp)
+                    kind_short = 'truncation'
                 site_prefix = 'Alternative' if jg['ref'] >= 0.10 else 'Cryptic'
+                site_short = 'alt.' if jg['ref'] >= 0.10 else 'cryptic'
                 feat = '{0} 5\'ss (Exon {1}, {2} bp):'.format(site_prefix, ex_num, _sai2_signed_int(shift_bp))
+                opt_label = "Exon {0} {1} ({2} bp, {3} 5'ss, {4})".format(
+                    ex_num, kind_short, _sai2_signed_int(shift_bp), site_short, get_short_phase(shift_bp)
+                )
                 desc = '{0}:{1}->{2}, {3} at Exon {4} 5\'ss'.format(
                     chrom, jg['dPos'], jg['aPos'], kind_txt, ex_num
                 )
@@ -3945,6 +3980,10 @@ def parse_spliceai2_record(record, pos, ref, alt, strand, vv_tx_info, transcript
                 net_bp = donor_net + acceptor_net
                 feat = 'Dual cryptic 5\'ss/3\'ss (Exon {0}->Exon {1}):'.format(
                     tx_exons[donor_idx]['num'], tx_exons[acceptor_idx]['num']
+                )
+                opt_label = "Dual cryptic 5'ss/3'ss Exon {0}\u2192{1} (net {2} bp, {3})".format(
+                    tx_exons[donor_idx]['num'], tx_exons[acceptor_idx]['num'],
+                    _sai2_signed_int(net_bp), get_short_phase(net_bp)
                 )
                 desc = '{0}:{1}->{2}, {3} bp at Exon {4} 5\'ss and {5} bp at Exon {6} 3\'ss, net {7} bp'.format(
                     chrom, jg['dPos'], jg['aPos'], _sai2_signed_int(donor_net), tx_exons[donor_idx]['num'],
@@ -3969,6 +4008,7 @@ def parse_spliceai2_record(record, pos, ref, alt, strand, vv_tx_info, transcript
             outcomes.append({
                 'id': outcome_id,
                 'feat': feat,
+                'optLabel': opt_label or feat.rstrip(':'),
                 'jDelta': jg['sTxt'],
                 'jColor': get_splice_predictor_color('spliceai2', jg['delta']),
                 'jSub': '(from {0:.2f} to {1:.2f})'.format(jg['ref'], jg['alt']),
@@ -4029,14 +4069,23 @@ def parse_spliceai2_record(record, pos, ref, alt, strand, vv_tx_info, transcript
                 feat = 'Canonical loss (Exon {0}->Exon {1}):'.format(
                     tx_exons[donor_idx]['num'], tx_exons[acceptor_idx]['num']
                 )
+                opt_label = 'Canonical junction loss (Exon {0}\u2192{1})'.format(
+                    tx_exons[donor_idx]['num'], tx_exons[acceptor_idx]['num']
+                )
                 show_in_outcomes = jl['k'] == 0 or jl['delta'] >= 0.10
             elif is_annot_pair:
                 feat = 'Non-canonical junction loss (Exon {0}->Exon {1}):'.format(
                     tx_exons[donor_idx]['num'], tx_exons[acceptor_idx]['num']
                 )
+                opt_label = 'Non-canonical junction loss (Exon {0}\u2192{1})'.format(
+                    tx_exons[donor_idx]['num'], tx_exons[acceptor_idx]['num']
+                )
                 show_in_outcomes = jl['k'] == 0 or jl['delta'] >= 0.25
             else:
                 feat = 'Unannotated junction loss ({0}->{1}):'.format(
+                    _sai2_signed_int(jl['dDist']), _sai2_signed_int(jl['aDist'])
+                )
+                opt_label = 'Unannotated junction loss ({0}\u2192{1})'.format(
                     _sai2_signed_int(jl['dDist']), _sai2_signed_int(jl['aDist'])
                 )
                 show_in_outcomes = jl['k'] == 0 or jl['delta'] >= 0.25
@@ -4048,6 +4097,7 @@ def parse_spliceai2_record(record, pos, ref, alt, strand, vv_tx_info, transcript
                 outcomes.append({
                     'id': loss_id,
                     'feat': feat,
+                    'optLabel': opt_label,
                     'jDelta': jl['sTxt'],
                     'jColor': get_splice_predictor_color('spliceai2', jl['delta']),
                     'jSub': '(from {0:.2f} to {1:.2f})'.format(jl['ref'], jl['alt']),
@@ -4266,7 +4316,9 @@ def parse_spliceai2_record(record, pos, ref, alt, strand, vv_tx_info, transcript
         slim_outcomes.append({
             'id': out_item['id'],
             'feat': out_item['feat'],
+            'optLabel': out_item.get('optLabel', out_item['feat'].rstrip(':')),
             'jDelta': out_item['jDelta'],
+            'sDelta': out_item.get('sDelta', '-'),
             'jSub': out_item['jSub'],
             'desc': full_desc
         })

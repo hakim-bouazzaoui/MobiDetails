@@ -1764,6 +1764,7 @@ def test_parse_spliceai2_record_pseudo_exon_and_guards():
     res_pe = md_utilities.parse_spliceai2_record(row_pe, pos, 'C', 'T', '+', vv_tx, 'NM_000002.1')
     assert any('Cryptic exon (Exon 1-Exon 2)' in o['feat'] for o in res_pe['outcomes'])
     assert any('+96 bp intronic inclusion' in o['desc'] for o in res_pe['outcomes'])
+    assert res_pe['plotData']['outcomes'][0]['optLabel'] == 'Pseudo-exon Exon 1\u20132 (+96 bp, in-frame)'
     assert any(e.get('pseudo') and e['start'] == 2501 and e['end'] == 2596 and e['oid'] == 'o1' for e in res_pe['exons'])
 
     row_oob = _make_sai2_row('chr10', 800, 'A', 'G', '+', summary='0.40', overrides={
@@ -1848,6 +1849,11 @@ def test_parse_spliceai2_record_met_exon14_real_tsv():
     trunc_o = [o for o in res['outcomes'] if o['feat'] == "Cryptic 5'ss (Exon 14, -79 bp):"][0]
     assert skip_o['phase'] == 'multiple of 3 bp, frame-preserving length'
     assert trunc_o['phase'] == 'not a multiple of 3 bp, frameshift if coding'
+    opt_labels = [o['optLabel'] for o in res['plotData']['outcomes']]
+    assert opt_labels[0] == 'Exon 14 skipping (-141 bp, in-frame)'
+    assert opt_labels[1] == "Exon 14 truncation (-79 bp, cryptic 5'ss, frameshift)"
+    assert opt_labels[2] == "Exon 14 extension (+129 bp, cryptic 5'ss, in-frame)"
+    assert opt_labels[3] == 'Canonical junction loss (Exon 14\u219215)'
     assert all('->' not in o['jSub'] for o in res['outcomes'] if o['jSub'])
     assert all('from ' in o['jSub'] for o in res['outcomes'] if o['jSub'])
     # Verify Exon 14 skipping (o1) binds only to Exon 13 donor (116771655) and Exon 15 acceptor (116774880)
