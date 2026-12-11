@@ -271,3 +271,8 @@ a :hover,.a_like :hover {
 .sai2-zoom-btn:active {
     background: #d6eafb;
 }
+.sai2-seq-base {
+    pointer-events: none;
+    user-select: none;
+}
+

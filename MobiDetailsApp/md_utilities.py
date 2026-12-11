@@ -3307,8 +3307,175 @@ def get_genomic_transcript_positions_from_vv_json(gene_symbol, transcript, ncbi_
     return -1, -1
 
 
-def get_exons_from_vv_json(gene_symbol, transcript, ncbi_chr):
-    """Extract sorted RefSeq exon coordinates and transcript span from local VV {GENE}.json."""
+_SPLICEAI2_GENES_CACHE = {}
+
+
+def _normalize_sai2_chrom(chrom):
+    # normalize chromosome identifier to 'chr*' form matching protein_coding_genes.tsv
+    if chrom is None:
+        return ''
+    chrom_str = str(chrom).strip()
+    if not chrom_str:
+        return ''
+    if chrom_str.lower().startswith('chr'):
+        chrom_str = 'chr{0}'.format(chrom_str[3:])
+    else:
+        chrom_str = 'chr{0}'.format(chrom_str)
+    if chrom_str == 'chrMT':
+        return 'chrM'
+    return chrom_str
+
+
+def _load_spliceai2_genes_index(tsv_path):
+    # lazy mtime-aware loader for SpliceAI2 protein_coding_genes.tsv (1-based closed [gene_start, gene_end])
+    try:
+        st = os.stat(tsv_path)
+    except (IOError, OSError):
+        return {}
+    cached = _SPLICEAI2_GENES_CACHE.get(tsv_path)
+    if cached is not None and cached[0] == st.st_mtime:
+        return cached[1]
+    by_chrom_strand = {}
+    try:
+        with open(tsv_path, 'r') as tsv_file:
+            for raw_line in tsv_file:
+                line = raw_line.strip()
+                if not line or line.startswith('#'):
+                    continue
+                parts = line.split('\t')
+                if len(parts) < 5:
+                    continue
+                gene_id = parts[0].strip()
+                if gene_id == 'gene_id':
+                    continue
+                if not re.match(r'^ENSG\d+(?:\.\d+)?$', gene_id):
+                    continue
+                ensg_id = gene_id.split('.')[0]
+                chrom_norm = _normalize_sai2_chrom(parts[1])
+                strand = parts[4].strip()
+                if not chrom_norm or strand not in ('+', '-'):
+                    continue
+                try:
+                    g_start = int(parts[2])
+                    g_end = int(parts[3])
+                except ValueError:
+                    continue
+                if g_start > g_end:
+                    g_start, g_end = g_end, g_start
+                by_chrom_strand.setdefault((chrom_norm, strand), []).append(
+                    (g_start, g_end, ensg_id)
+                )
+    except (IOError, OSError):
+        return {}
+    for entries in by_chrom_strand.values():
+        entries.sort()
+    _SPLICEAI2_GENES_CACHE[tsv_path] = (st.st_mtime, by_chrom_strand)
+    return by_chrom_strand
+
+
+def get_spliceai2_antisense_genes(chrom, pos, ref, strand, tsv_path=None):
+    # return deduplicated Ensembl gene IDs on the requested strand overlapping [pos, pos+len(ref)-1]
+    if strand not in ('+', '-'):
+        return []
+    try:
+        var_start = int(pos)
+    except (TypeError, ValueError):
+        return []
+    var_end = var_start + max(1, len(str(ref or ''))) - 1
+    if tsv_path is None:
+        tsv_path = '{0}protein_coding_genes.tsv'.format(
+            local_files['spliceai2_folder']['abs_path']
+        )
+    index = _load_spliceai2_genes_index(tsv_path)
+    chrom_norm = _normalize_sai2_chrom(chrom)
+    hits = []
+    seen = set()
+    for gene_start, gene_end, ensg_id in index.get((chrom_norm, strand), ()):
+        if gene_start <= var_end and var_start <= gene_end:
+            if ensg_id not in seen:
+                seen.add(ensg_id)
+                hits.append(ensg_id)
+    return hits
+
+
+def build_spliceai2_antisense_info(opposite_record, pseudo_vcf, other_ids=None, tsv_path=None):
+    # build browser payload for opposite-strand SpliceAI2 alert, linking existing MD variants or Ensembl IDs
+    sai2_sum_col = int(external_tools['SpliceAI2']['summary_score_col'])
+    if not isinstance(opposite_record, list) or len(opposite_record) <= sai2_sum_col:
+        return None
+    try:
+        opposite_score = float(opposite_record[sai2_sum_col])
+    except (TypeError, ValueError):
+        return None
+    opposite_strand = opposite_record[4]
+    opp_md_variants = []
+    for row in (other_ids or ()):
+        if row and 'strand' in row and row['strand'] == opposite_strand:
+            opp_md_variants.append({
+                'feature_id': row['feature_id'],
+                'gene_symbol': row['gene_symbol'],
+                'refseq': row['refseq'],
+                'c_name': row['c_name'],
+                'canonical': bool(row['canonical'])
+            })
+    opp_md_variants.sort(
+        key=lambda item: (not item['canonical'], item['gene_symbol'] or '', item['refseq'] or '')
+    )
+    if opp_md_variants:
+        opp_ensg_genes = []
+    else:
+        opp_ensg_genes = get_spliceai2_antisense_genes(
+            opposite_record[0],
+            opposite_record[1],
+            opposite_record[2],
+            opposite_strand,
+            tsv_path=tsv_path
+        )
+    return {
+        'chrom': opposite_record[0],
+        'pos': opposite_record[1],
+        'ref': opposite_record[2],
+        'alt': opposite_record[3],
+        'strand': opposite_strand,
+        'score': '{0:.2f}'.format(opposite_score),
+        'color': get_splice_predictor_color('spliceai2', opposite_score),
+        'pseudoVcf': pseudo_vcf,
+        'mdVariants': opp_md_variants,
+        'ensgGenes': opp_ensg_genes
+    }
+
+
+def _extract_vv_tx_exons(vv_transcript, ncbi_chr):
+    # extract sorted RefSeq exon coordinates and transcript span from a single VV transcript dict
+    genomic_spans = vv_transcript.get('genomic_spans') or {}
+    if ncbi_chr not in genomic_spans:
+        return None
+    span = genomic_spans[ncbi_chr]
+    raw_exons = span.get('exon_structure') or []
+    exons = []
+    for ex in raw_exons:
+        try:
+            exons.append({
+                'num': int(ex['exon_number']),
+                'start': int(ex['genomic_start']),
+                'end': int(ex['genomic_end'])
+            })
+        except (KeyError, TypeError, ValueError):
+            continue
+    exons.sort(key=lambda e: e['num'])
+    if not exons:
+        return None
+    tx_start = int(span.get('start_position', min(e['start'] for e in exons)))
+    tx_end = int(span.get('end_position', max(e['end'] for e in exons)))
+    return {
+        'tx_start': tx_start,
+        'tx_end': tx_end,
+        'exons': exons
+    }
+
+
+def get_gene_exons_from_vv_json(gene_symbol, transcript, ncbi_chr, allowed_transcripts=None):
+    """Open local VV {GENE}.json once and return (current_tx_info, alt_nm_tx_map)."""
     try:
         with open('{0}{1}.json'.format(
             local_files['variant_validator']['abs_path'],
@@ -3316,36 +3483,31 @@ def get_exons_from_vv_json(gene_symbol, transcript, ncbi_chr):
         )) as json_file:
             vv_json = json.load(json_file)
     except (IOError, ValueError):
-        return None
+        return None, {}
     if not isinstance(vv_json, dict) or 'transcripts' not in vv_json:
-        return None
-    for vv_transcript in vv_json['transcripts']:
-        if vv_transcript.get('reference') == transcript:
-            genomic_spans = vv_transcript.get('genomic_spans') or {}
-            if ncbi_chr in genomic_spans:
-                span = genomic_spans[ncbi_chr]
-                raw_exons = span.get('exon_structure') or []
-                exons = []
-                for ex in raw_exons:
-                    try:
-                        exons.append({
-                            'num': int(ex['exon_number']),
-                            'start': int(ex['genomic_start']),
-                            'end': int(ex['genomic_end'])
-                        })
-                    except (KeyError, TypeError, ValueError):
-                        continue
-                exons.sort(key=lambda e: e['num'])
-                if not exons:
-                    return None
-                tx_start = int(span.get('start_position', min(e['start'] for e in exons)))
-                tx_end = int(span.get('end_position', max(e['end'] for e in exons)))
-                return {
-                    'tx_start': tx_start,
-                    'tx_end': tx_end,
-                    'exons': exons
-                }
-    return None
+        return None, {}
+    current_tx_info = None
+    alt_tx_map = {}
+    for vv_transcript in (vv_json['transcripts'] or []):
+        refseq = vv_transcript.get('reference')
+        if not refseq:
+            continue
+        if refseq == transcript:
+            tx_info = _extract_vv_tx_exons(vv_transcript, ncbi_chr)
+            if tx_info is not None:
+                current_tx_info = tx_info
+        elif refseq.startswith('NM_') and (allowed_transcripts is None or refseq in allowed_transcripts):
+            tx_info = _extract_vv_tx_exons(vv_transcript, ncbi_chr)
+            if tx_info is not None:
+                alt_tx_map[refseq] = tx_info
+    return current_tx_info, alt_tx_map
+
+
+def get_exons_from_vv_json(gene_symbol, transcript, ncbi_chr):
+    """Extract sorted RefSeq exon coordinates and transcript span from local VV {GENE}.json."""
+    return get_gene_exons_from_vv_json(
+        gene_symbol, transcript, ncbi_chr, allowed_transcripts=set()
+    )[0]
 
 
 def _sai2_signed_int(val):
@@ -4325,6 +4487,8 @@ def parse_spliceai2_record(record, pos, ref, alt, strand, vv_tx_info, transcript
     plot_data = {
         'chrom': chrom,
         'pos': pos_int,
+        'ref': ref_seq.upper(),
+        'alt': alt_seq.upper(),
         'strand': strand,
         'cName': c_name or '{0}:{1}{2}>{3}'.format(chrom, pos_int, ref_seq, alt_seq),
         'autoRegion': [min_act - pad_bp, max_act + pad_bp],
@@ -4354,6 +4518,375 @@ def parse_spliceai2_record(record, pos, ref, alt, strand, vv_tx_info, transcript
         'sites1D': sites_1d,
         'plotData': plot_data
     }
+
+
+def _build_sai2_tx_anchors(vv_tx_info, strand):
+    # build STAR 1-based closed intron anchors (c5 donor, c3 acceptor) and UTR-invariant (c3, c5) exon signatures
+    raw_exons = sorted(vv_tx_info['exons'], key=lambda ex: ex['num'])
+    tx_start = int(vv_tx_info.get('tx_start', min(ex['start'] for ex in raw_exons)))
+    tx_end = int(vv_tx_info.get('tx_end', max(ex['end'] for ex in raw_exons)))
+    exon_count = len(raw_exons)
+    exons = []
+    donors = {}
+    acceptors = {}
+    exon_sigs = set()
+    for idx, ex in enumerate(raw_exons):
+        c5 = None
+        if idx < exon_count - 1:
+            c5 = ex['end'] + 1 if strand == '+' else ex['start'] - 1
+        c3 = None
+        if idx > 0:
+            c3 = ex['start'] - 1 if strand == '+' else ex['end'] + 1
+        ex_item = {
+            'num': ex['num'],
+            'start': ex['start'],
+            'end': ex['end'],
+            'c3': c3,
+            'c5': c5
+        }
+        exons.append(ex_item)
+        if c5 is not None:
+            donors[c5] = ex_item
+        if c3 is not None:
+            acceptors[c3] = ex_item
+        exon_sigs.add((c3, c5))
+    canon_jxns = set()
+    for idx in range(exon_count - 1):
+        canon_jxns.add((exons[idx]['c5'], exons[idx + 1]['c3']))
+    return {
+        'exons': exons,
+        'tx_start': tx_start,
+        'tx_end': tx_end,
+        'donors': donors,
+        'acceptors': acceptors,
+        'exon_sigs': exon_sigs,
+        'canon_jxns': canon_jxns
+    }
+
+
+def find_spliceai2_alt_transcripts(
+    record, pos, ref, alt, strand, curr_tx_info, alt_tx_map,
+    current_transcript=None, gene_symbol=None,
+    transcript_road_signs=None, other_ids=None,
+    md_canonical_refseqs=None, min_delta=None, max_transcripts=5
+):
+    # identify alternative NM_ transcripts with distinct strong (>= 0.25) SpliceAI2 splicing impact
+    if not isinstance(record, list) or len(record) < 84:
+        return []
+    if strand not in ('+', '-'):
+        return []
+    if not isinstance(curr_tx_info, dict) or not curr_tx_info.get('exons'):
+        return []
+    if not isinstance(alt_tx_map, dict) or not alt_tx_map:
+        return []
+    try:
+        pos_int = int(pos)
+    except (TypeError, ValueError):
+        return []
+
+    threshold = float(predictor_thresholds['spliceai2_mid']) if min_delta is None else float(min_delta)
+    ref_seq = str(ref or '')
+    alt_seq = str(alt or '')
+    indel_delta = len(alt_seq) - len(ref_seq)
+
+    def is_intra_insertion(dist_val, ref_score):
+        return indel_delta > 0 and dist_val == (len(ref_seq) - 1) and ref_score == 0.0
+
+    def short_phase(nt_delta):
+        return 'in-frame' if abs(nt_delta) % 3 == 0 else 'frameshift'
+
+    def sig_sort_key(sig):
+        return tuple(-1 if val is None else val for val in sig)
+
+    _, active_1d, _, jxn_gains, jxn_losses = _decode_spliceai2_blocks(record, pos_int)
+
+    strong_jxns = []
+    for jxn in jxn_gains + jxn_losses:
+        if jxn['delta'] < threshold:
+            continue
+        if jxn['sign'] > 0 and (
+            is_intra_insertion(jxn['dDist'], jxn['ref']) or
+            is_intra_insertion(jxn['aDist'], jxn['ref'])
+        ):
+            continue
+        strong_jxns.append(jxn)
+
+    strong_1d_losses = [
+        site for site in active_1d
+        if site['sign'] < 0 and site['delta'] >= threshold
+    ]
+    if not strong_jxns and not strong_1d_losses:
+        return []
+
+    curr = _build_sai2_tx_anchors(curr_tx_info, strand)
+
+    # map same-gene variants already annotated in MobiDetails (dict and psycopg2 DictRow compatible)
+    same_gene_other_map = {}
+    for row in (other_ids or ()):
+        if row and 'refseq' in row:
+            if not gene_symbol or ('gene_symbol' in row and row['gene_symbol'] == gene_symbol):
+                same_gene_other_map[row['refseq']] = row
+
+    canon_set = set(md_canonical_refseqs or ())
+    best_by_geom = {}
+
+    for alt_refseq, alt_tx_info in alt_tx_map.items():
+        if alt_refseq == current_transcript or \
+                not isinstance(alt_refseq, str) or \
+                not alt_refseq.startswith('NM_'):
+            continue
+        if not isinstance(alt_tx_info, dict) or len(alt_tx_info.get('exons') or []) < 2:
+            continue
+
+        alt_a = _build_sai2_tx_anchors(alt_tx_info, strand)
+        matched_site_sigs = set()
+        affected_exon_sigs = set()
+        events = []
+        max_delta = 0.0
+
+        # Evaluate 2D junctions against Triggers (a) and (b1)-(b4)
+        for jxn in strong_jxns:
+            j_had_b_event = False
+            d_idx, d_shift = _find_spliceai2_exon_site(
+                jxn['dPos'], alt_a['exons'], strand, alt_a['tx_start'], alt_a['tx_end'], 'don'
+            )
+            a_idx, a_shift = _find_spliceai2_exon_site(
+                jxn['aPos'], alt_a['exons'], strand, alt_a['tx_start'], alt_a['tx_end'], 'acc'
+            )
+
+            # Trigger (b1): skipped exon(s) on NM_alt whose (c3, c5) signature differs from NM_curr
+            if d_idx != -1 and a_idx != -1 and a_idx > d_idx + 1:
+                skipped_exons = alt_a['exons'][d_idx + 1:a_idx]
+                diff_skipped = [
+                    ex for ex in skipped_exons
+                    if (ex['c3'], ex['c5']) not in curr['exon_sigs']
+                ]
+                if diff_skipped:
+                    j_had_b_event = True
+                    if jxn['delta'] > max_delta:
+                        max_delta = jxn['delta']
+                    for ex in diff_skipped:
+                        affected_exon_sigs.add(('skip', ex['c3'], ex['c5']))
+                    skip_bp = sum(ex['end'] - ex['start'] + 1 for ex in skipped_exons)
+                    if len(skipped_exons) == 1:
+                        skip_label = 'Exon {0}'.format(skipped_exons[0]['num'])
+                    else:
+                        skip_label = 'Exons {0}-{1}'.format(
+                            skipped_exons[0]['num'], skipped_exons[-1]['num']
+                        )
+                    ev_desc = '{0} skipping (-{1} bp, {2}; {3} {4})'.format(
+                        skip_label, skip_bp, short_phase(skip_bp), jxn['short'], jxn['sTxt']
+                    )
+                    events.append((
+                        jxn['delta'], 2,
+                        'b1_{0}_{1}'.format(skipped_exons[0]['num'], skipped_exons[-1]['num']),
+                        ev_desc
+                    ))
+
+            # Trigger (b2): cryptic/shifted exon boundary on an exon with distinct (c3, c5) geometry
+            if d_idx != -1 and d_shift:
+                d_ex = alt_a['exons'][d_idx]
+                if (d_ex['c3'], d_ex['c5']) not in curr['exon_sigs']:
+                    j_had_b_event = True
+                    if jxn['delta'] > max_delta:
+                        max_delta = jxn['delta']
+                    affected_exon_sigs.add(('shift_don', d_ex['c3'], d_ex['c5']))
+                    ev_desc = "Exon {0} 5'ss shift ({1} bp, {2}; {3} {4})".format(
+                        d_ex['num'], _sai2_signed_int(d_shift),
+                        short_phase(d_shift), jxn['short'], jxn['sTxt']
+                    )
+                    events.append((
+                        jxn['delta'], 2,
+                        'b2_don_{0}_{1}'.format(d_ex['num'], d_shift),
+                        ev_desc
+                    ))
+            if a_idx != -1 and a_shift:
+                a_ex = alt_a['exons'][a_idx]
+                if (a_ex['c3'], a_ex['c5']) not in curr['exon_sigs']:
+                    j_had_b_event = True
+                    if jxn['delta'] > max_delta:
+                        max_delta = jxn['delta']
+                    affected_exon_sigs.add(('shift_acc', a_ex['c3'], a_ex['c5']))
+                    ev_desc = "Exon {0} 3'ss shift ({1} bp, {2}; {3} {4})".format(
+                        a_ex['num'], _sai2_signed_int(a_shift),
+                        short_phase(a_shift), jxn['short'], jxn['sTxt']
+                    )
+                    events.append((
+                        jxn['delta'], 2,
+                        'b2_acc_{0}_{1}'.format(a_ex['num'], a_shift),
+                        ev_desc
+                    ))
+
+            # Triggers (b3) and (b4): canonical adjacent junction on NM_alt
+            if d_idx != -1 and d_shift == 0 and a_idx == d_idx + 1 and a_shift == 0:
+                d_ex = alt_a['exons'][d_idx]
+                a_ex = alt_a['exons'][a_idx]
+                is_curr_canon_jxn = (jxn['dPos'], jxn['aPos']) in curr['canon_jxns']
+                if not is_curr_canon_jxn:
+                    j_had_b_event = True
+                    if jxn['delta'] > max_delta:
+                        max_delta = jxn['delta']
+                    affected_exon_sigs.add(('canon_jxn', jxn['dPos'], jxn['aPos']))
+                    if jxn['sign'] < 0:
+                        ev_desc = 'Canonical loss Exon {0}->{1} ({2})'.format(
+                            d_ex['num'], a_ex['num'], jxn['sTxt']
+                        )
+                    else:
+                        ev_desc = 'Canonical junction Exon {0}->{1} ({2} {3})'.format(
+                            d_ex['num'], a_ex['num'], jxn['short'], jxn['sTxt']
+                        )
+                    events.append((
+                        jxn['delta'], 2,
+                        'b3_{0}_{1}'.format(d_ex['num'], a_ex['num']),
+                        ev_desc
+                    ))
+
+                # Trigger (b4): canonical adjacent junction touching a differing-size or terminal-vs-internal exon
+                diff_flanks = []
+                if (d_ex['c3'], d_ex['c5']) not in curr['exon_sigs']:
+                    diff_flanks.append(d_ex)
+                if (a_ex['c3'], a_ex['c5']) not in curr['exon_sigs']:
+                    diff_flanks.append(a_ex)
+                if diff_flanks:
+                    j_had_b_event = True
+                    if jxn['delta'] > max_delta:
+                        max_delta = jxn['delta']
+                    for diff_ex in diff_flanks:
+                        affected_exon_sigs.add(('canon_diff_exon', diff_ex['c3'], diff_ex['c5']))
+                    if is_curr_canon_jxn:
+                        diff_nums = '/'.join(str(ex['num']) for ex in diff_flanks)
+                        if jxn['sign'] < 0:
+                            ev_desc = 'Canonical Exon {0}->{1} loss affecting alternative Exon {2} ({3} {4})'.format(
+                                d_ex['num'], a_ex['num'], diff_nums, jxn['short'], jxn['sTxt']
+                            )
+                        else:
+                            ev_desc = 'Canonical Exon {0}->{1} affecting alternative Exon {2} ({3} {4})'.format(
+                                d_ex['num'], a_ex['num'], diff_nums, jxn['short'], jxn['sTxt']
+                            )
+                        events.append((
+                            jxn['delta'], 2,
+                            'b4_{0}_{1}'.format(d_ex['num'], a_ex['num']),
+                            ev_desc
+                        ))
+
+            # Trigger (a) on 2D junction ends: unmatched canonical boundary on NM_curr matching NM_alt
+            if jxn['dPos'] not in curr['donors'] and jxn['dPos'] in alt_a['donors']:
+                alt_ex = alt_a['donors'][jxn['dPos']]
+                matched_site_sigs.add(('don', jxn['dPos'], alt_ex['c3'], alt_ex['c5']))
+                if jxn['delta'] > max_delta:
+                    max_delta = jxn['delta']
+                if not j_had_b_event:
+                    ev_desc = "Matches canonical Exon {0} 5'ss ({1} {2})".format(
+                        alt_ex['num'], jxn['short'], jxn['sTxt']
+                    )
+                    events.append((jxn['delta'], 1, 'a_don_{0}'.format(alt_ex['num']), ev_desc))
+            if jxn['aPos'] not in curr['acceptors'] and jxn['aPos'] in alt_a['acceptors']:
+                alt_ex = alt_a['acceptors'][jxn['aPos']]
+                matched_site_sigs.add(('acc', jxn['aPos'], alt_ex['c3'], alt_ex['c5']))
+                if jxn['delta'] > max_delta:
+                    max_delta = jxn['delta']
+                if not j_had_b_event:
+                    ev_desc = "Matches canonical Exon {0} 3'ss ({1} {2})".format(
+                        alt_ex['num'], jxn['short'], jxn['sTxt']
+                    )
+                    events.append((jxn['delta'], 1, 'a_acc_{0}'.format(alt_ex['num']), ev_desc))
+
+        # Trigger (a) on strong 1D site losses (DL / AL)
+        for site in strong_1d_losses:
+            if site['type'] == 'don' and \
+                    site['gPos'] not in curr['donors'] and \
+                    site['gPos'] in alt_a['donors']:
+                alt_ex = alt_a['donors'][site['gPos']]
+                matched_site_sigs.add(('don', site['gPos'], alt_ex['c3'], alt_ex['c5']))
+                if site['delta'] > max_delta:
+                    max_delta = site['delta']
+                ev_desc = "Matches canonical Exon {0} 5'ss ({1} {2})".format(
+                    alt_ex['num'], site['short'], site['sTxt']
+                )
+                events.append((site['delta'], 1, 'a1d_don_{0}'.format(alt_ex['num']), ev_desc))
+            elif site['type'] == 'acc' and \
+                    site['gPos'] not in curr['acceptors'] and \
+                    site['gPos'] in alt_a['acceptors']:
+                alt_ex = alt_a['acceptors'][site['gPos']]
+                matched_site_sigs.add(('acc', site['gPos'], alt_ex['c3'], alt_ex['c5']))
+                if site['delta'] > max_delta:
+                    max_delta = site['delta']
+                ev_desc = "Matches canonical Exon {0} 3'ss ({1} {2})".format(
+                    alt_ex['num'], site['short'], site['sTxt']
+                )
+                events.append((site['delta'], 1, 'a1d_acc_{0}'.format(alt_ex['num']), ev_desc))
+
+        if not matched_site_sigs and not affected_exon_sigs:
+            continue
+
+        # Local genomic geometry signature for deduplicating identical-impact isoforms
+        geom_sig = (
+            tuple(sorted(matched_site_sigs, key=sig_sort_key)),
+            tuple(sorted(affected_exon_sigs, key=sig_sort_key))
+        )
+
+        # Build concise factual summary from top 2 highest-delta distinct events
+        events.sort(key=lambda ev: (-ev[0], -ev[1], ev[3]))
+        summary_parts = []
+        seen_ev_keys = set()
+        seen_ev_descs = set()
+        for _, _, ev_key, ev_desc in events:
+            if ev_key in seen_ev_keys or ev_desc in seen_ev_descs:
+                continue
+            seen_ev_keys.add(ev_key)
+            seen_ev_descs.add(ev_desc)
+            summary_parts.append(ev_desc)
+            if len(summary_parts) >= 2:
+                break
+        summary_text = '; '.join(summary_parts)
+
+        # Guard transcript_road_signs against None, error dicts, or missing keys
+        rs_entry = None
+        if isinstance(transcript_road_signs, dict) and 'error' not in transcript_road_signs:
+            rs_entry = transcript_road_signs.get(alt_refseq)
+        if not isinstance(rs_entry, dict):
+            rs_entry = {}
+        is_mane = bool(rs_entry.get('mane_select'))
+        is_mane_plus = bool(rs_entry.get('mane_plus_clinical'))
+        is_refseq_sel = bool(rs_entry.get('refseq_select'))
+
+        other_match = same_gene_other_map.get(alt_refseq)
+        in_db = bool(other_match)
+        is_md_canon = (alt_refseq in canon_set) or bool(
+            other_match and 'canonical' in other_match and other_match['canonical']
+        )
+        _, parsed_ver = decompose_transcript(alt_refseq)
+        nm_ver = parsed_ver if parsed_ver is not None else 0
+
+        priority = (
+            0 if is_mane else 1,
+            0 if is_mane_plus else 1,
+            0 if is_md_canon else 1,
+            0 if is_refseq_sel else 1,
+            -nm_ver,
+            0 if in_db else 1,
+            -round(max_delta, 4),
+            alt_refseq
+        )
+        item = {
+            'refseq': alt_refseq,
+            'inDb': in_db,
+            'featureId': other_match['feature_id'] if other_match else None,
+            'cName': other_match['c_name'] if other_match else None,
+            'isCanonical': bool(is_md_canon),
+            'maneSelect': is_mane,
+            'manePlusClinical': is_mane_plus,
+            'refseqSelect': is_refseq_sel,
+            'maxDelta': '{0:.2f}'.format(max_delta),
+            'color': get_splice_predictor_color('spliceai2', max_delta),
+            'summary': summary_text
+        }
+        prev = best_by_geom.get(geom_sig)
+        if prev is None or priority < prev[0]:
+            best_by_geom[geom_sig] = (priority, item)
+
+    ranked = sorted(best_by_geom.values(), key=lambda pair: pair[0])
+    return [pair[1] for pair in ranked[:max_transcripts]]
 
 
 def get_genomic_values(genome, vv_data, vv_key_var):

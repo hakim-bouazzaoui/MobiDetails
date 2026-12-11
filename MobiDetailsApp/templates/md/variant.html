@@ -1215,7 +1215,44 @@
 					{# {{ danger('<strong>MobiDetails could not assertain that the pre-computed SpliceAI results matched the correct gene symbol. The gene symbol linked to the results presented in the table is: %s</strong>-%s-'|format(internal_data.splicingPredictions.spliceai_gene_symbol, internal_data.splicingPredictions.spliceai_warning)) }} #}
 				{% endif %}
 				{% if internal_data.splicingPredictions.spliceai2Antisense is not none %}
-					{{ danger('<strong>Opposite-strand SpliceAI2 impact detected:</strong> %s:%s %s&gt;%s (%s strand) summary score = <span style="color:%s;font-weight:700;">%s</span>. Check overlapping genes on the opposite strand.'|format(internal_data.splicingPredictions.spliceai2Antisense.chrom, internal_data.splicingPredictions.spliceai2Antisense.pos, internal_data.splicingPredictions.spliceai2Antisense.ref, internal_data.splicingPredictions.spliceai2Antisense.alt, internal_data.splicingPredictions.spliceai2Antisense.strand, internal_data.splicingPredictions.spliceai2Antisense.color, internal_data.splicingPredictions.spliceai2Antisense.score)) }}
+					{% set anti = internal_data.splicingPredictions.spliceai2Antisense %}
+					<div id="spliceai2_antisense_alert" class="w3-margin w3-panel w3-pale-red w3-leftbar w3-display-container">
+						<span class="w3-button w3-ripple w3-display-topright w3-large" onclick="this.parentElement.style.display='none';">X</span>
+						<p>
+							<strong>Opposite-strand SpliceAI2 impact detected:</strong>
+							{{ anti.chrom }}:{{ anti.pos }} {{ anti.ref }}&gt;{{ anti.alt }} ({{ anti.strand }} strand) summary score =
+							<span style="color:{{ anti.color }};font-weight:700;">{{ anti.score }}</span>.
+							{% if anti.mdVariants %}
+								This variant is already annotated in MobiDetails on the opposite strand:
+						</p>
+						<ul style="margin:0 0 8px 0;">
+								{% for opp in anti.mdVariants %}
+							<li>
+								<a href="{{ url_for('api.variant', variant_id=opp.feature_id, caller='browser') }}" onclick="show_loader();">{{ opp.refseq }}(<em>{{ opp.gene_symbol }}</em>):{{ hgvs_prefix(opp.refseq)|trim }}.{{ opp.c_name }}</a>
+									{% if opp.canonical %}
+								{{ signal_tag('w3-green', 'MD canonical') }}
+									{% endif %}
+							</li>
+								{% endfor %}
+						</ul>
+							{% else %}
+								{% if anti.ensgGenes %}
+								Overlapping opposite-strand gene(s):
+									{% for ensg in anti.ensgGenes %}
+										{% if not loop.first %}, {% endif %}<a href="{{ urls.ensembl_g }}{{ ensg }}" target="_blank" rel="noopener noreferrer">{{ ensg }}</a>
+									{% endfor %}.
+								{% else %}
+								Check overlapping genes on the opposite strand.
+								{% endif %}
+								{% if anti.pseudoVcf %}
+								<br />To annotate on the opposite-strand gene, paste this GRCh38 pseudo-VCF in the MobiDetails search engine:
+								<code id="sai2_antisense_pvcf">{{ anti.pseudoVcf }}</code>
+								<button type="button" onclick="$('.field_copied_span').html('');copy_from_span('sai2_antisense_pvcf');$('#sai2_antisense_pvcf_copied').html(field_copied_tag);" title="Copy GRCh38 pseudo-VCF"><i class="fa fa-clipboard" aria-hidden="true"></i></button>
+								<span id="sai2_antisense_pvcf_copied" class="field_copied_span"></span>
+								{% endif %}
+						</p>
+							{% endif %}
+					</div>
 				{% endif %}
 				{# {% if external_data.positions.DNAType == 'substitution' or external_data.splicingPredictions.spliceai_DS_AG is not none %} #}
 				<table class="w3-table w3-centered display compact" style="width:90%;" id="splicing_table">
@@ -1339,6 +1376,33 @@
 						{% endfor %}
 					</tbody>
 				</table>
+				{% endif %}
+				{% if internal_data.splicingPredictions.spliceai2AltTranscripts %}
+				<div id="spliceai2_alt_tx_alert" class="w3-margin w3-panel w3-sand w3-leftbar w3-display-container">
+					<span class="w3-button w3-ripple w3-display-topright w3-large" onclick="this.parentElement.style.display='none';">X</span>
+					<p><strong>Other <em>{{ external_data.gene.symbol }}</em> RefSeq transcript(s) with distinct strong SpliceAI2 impact (&ge; {{ thresholds.spliceai2_mid }}):</strong></p>
+					<ul style="margin:0 0 8px 0;">
+						{% for alt in internal_data.splicingPredictions.spliceai2AltTranscripts %}
+						<li style="margin-bottom:4px;">
+							{% if alt.inDb %}
+								<a href="{{ url_for('api.variant', variant_id=alt.featureId, caller='browser') }}" onclick="show_loader();">{{ alt.refseq }}(<em>{{ external_data.gene.symbol }}</em>):{{ hgvs_prefix(alt.refseq)|trim }}.{{ alt.cName }}</a>
+							{% else %}
+								<strong>{{ alt.refseq }}</strong>
+							{% endif %}
+							{% if alt.isCanonical %}{{ signal_tag('w3-green', 'MD canonical') }}{% endif %}
+							{% if alt.maneSelect %}{{ signal_tag('w3-green', 'MANE Select') }}{% elif alt.manePlusClinical %}{{ signal_tag('w3-green', 'MANE Plus Clinical') }}{% elif alt.refseqSelect %}{{ signal_tag('w3-green', 'RefSeq Select') }}{% endif %}
+							&mdash; max |&Delta;| = <span style="color:{{ alt.color }};font-weight:700;">{{ alt.maxDelta }}</span>: <em>{{ alt.summary }}</em>
+							{% if not alt.inDb %}
+								{% if alt.isCanonical and internal_data.admin.mappedCanonical == alt.refseq %}
+									<button type="button" class="w3-button w3-tiny w3-blue w3-round" style="margin-left:4px;padding:2px 8px;" onclick="if ($('#annnotation_launcher').is(':visible')) { this.disabled = true; $('#annnotation_launcher').trigger('click'); } if ($('#result_display').length) { $('html, body').animate({scrollTop: Math.max(0, $('#result_display').offset().top - 120)}, 300); }">Annotate canonical</button>
+								{% else %}
+									<a href="{{ url_for('md.gene', gene_symbol=external_data.gene.symbol) }}" target="_blank" rel="noopener noreferrer" class="w3-small" style="margin-left:4px;" title="Open {{ external_data.gene.symbol }} gene page to annotate on {{ alt.refseq }}">(Annotate via MD {{ external_data.gene.symbol }} page)</a>
+								{% endif %}
+							{% endif %}
+						</li>
+						{% endfor %}
+					</ul>
+				</div>
 				{% endif %}
 			{% endif %}
 				<br/><br/>
@@ -1543,7 +1607,7 @@
 			{{ section_subtitle('spliceai2_visual_subtitle', 'SpliceAI2-visual results') }}
 			{% if internal_data.splicingPredictions.spliceai2Visual is not none and not internal_data.splicingPredictions.spliceai2Visual.zeroDefault %}
 				{{ content('SpliceAI2-visual displays pre-computed 2D splice junction and 1D splice site usage predictions across the transcript (+/- 32,768 bp window).<br /><span class="a_like" id="sai2_visual_show" onclick="content_toggle(\'spliceai2_visual_description\', \'sai2_visual_show\');">Show More...</span>') }}
-				{{ content_id('spliceai2_visual_description', '<ul><li><strong>Mutant (ALT)</strong> and <strong>Wild-Type (REF)</strong> display pre-computed 2D junction usage scores in [0, 1] (cube-root transformed RNA-seq usage). Canonical exon heights in ALT are scaled qualitatively from TSV junction scores when an exon is skipped or both flanking junctions decrease (not RNA-seq coverage).</li><li><strong>Red arcs</strong> indicate the primary gained aberrant junction; <strong>teal arcs</strong> indicate secondary competing outcomes; <strong>solid blue/grey arcs</strong> show TSV-scored canonical junctions; <strong>dashed grey arcs</strong> mark annotated RefSeq junctions absent from the Top-3 &Delta; TSV (unscored); <strong>light-red dashed blocks</strong> indicate predicted exon extensions or cryptic pseudo-exons.</li><li><strong>1D Sites (ALT)</strong> shows only real TSV-scored donor (green) and acceptor (red) sites above 0.0; dashed bars with top caps show WT scores when |&Delta;| &ge; 0.05 (hollow circle at 0.0 for complete loss); small grey ticks below 0.0 mark unscored RefSeq boundaries.</li><li>Use <strong>Zoom &minus; / + / Reset / All exons</strong> (or <code>Ctrl + mouse wheel</code> and horizontal drag) to inspect flanking exons across the +/- 32.7 kb window.</li></ul>') }}
+				{{ content_id('spliceai2_visual_description', '<ul><li><strong>Mutant (ALT)</strong> and <strong>Wild-Type (REF)</strong> display pre-computed 2D junction usage scores in [0, 1] (cube-root transformed RNA-seq usage). Canonical exon heights in ALT are scaled qualitatively from TSV junction scores when an exon is skipped or both flanking junctions decrease (not RNA-seq coverage).</li><li><strong>Red arcs</strong> indicate the primary gained aberrant junction; <strong>teal arcs</strong> indicate secondary competing outcomes; <strong>solid blue/grey arcs</strong> show TSV-scored canonical junctions; <strong>dashed grey arcs</strong> mark annotated RefSeq junctions absent from the Top-3 &Delta; TSV (unscored); <strong>light-red dashed blocks</strong> indicate predicted exon extensions or cryptic pseudo-exons.</li><li><strong>1D Sites (ALT)</strong> shows only real TSV-scored donor (green) and acceptor (red) sites above 0.0; dashed bars with top caps show WT scores when |&Delta;| &ge; 0.05 (hollow circle at 0.0 for complete loss); small grey ticks below 0.0 mark unscored RefSeq boundaries.</li><li>Use <strong>Zoom &minus; / + / &plusmn;45 bp / Reset / All exons</strong> (or <code>Ctrl + mouse wheel</code> and horizontal drag) to inspect flanking exons across the +/- 32.7 kb window. Zooming in to <strong>&plusmn;45 bp</strong> (or &ge; 7.5 px/bp) displays the GRCh38 nucleotide sequence strip (5&prime;&rarr;3&prime; complemented on &minus;-strand genes in Compressed View, GRCh38 (+) in True Genomic Scale).</li></ul>') }}
 				<div id="sai2_visual_block">
 					<div id="sai2_toolbar">
 						<div class="sai2-ctrl">
@@ -1560,13 +1624,14 @@
 						<div class="sai2-zoom-group" title="Zoom in/out across exons (or Ctrl + wheel and horizontal drag)">
 							<button type="button" class="sai2-zoom-btn" onclick="zoom_spliceai2_plot(1.45);" title="Zoom out"><i class="fa fa-search-minus"></i></button>
 							<button type="button" class="sai2-zoom-btn" onclick="zoom_spliceai2_plot(1/1.45);" title="Zoom in"><i class="fa fa-search-plus"></i></button>
+							<button type="button" class="sai2-zoom-btn" onclick="zoom_spliceai2_base();" title="Zoom to +/- 45 bp around variant to view GRCh38 nucleotide sequence">&plusmn;45 bp</button>
 							<button type="button" class="sai2-zoom-btn" onclick="reset_spliceai2_zoom();" title="Reset auto-fit">Reset</button>
 							<button type="button" class="sai2-zoom-btn" onclick="full_spliceai2_zoom();" title="View all local exons">All exons</button>
 							<button type="button" class="sai2-zoom-btn" onclick="download_spliceai2_svg();" title="Download current view as SVG"><i class="fa fa-download"></i> SVG</button>
 						</div>
 					</div>
 					<div id="sai2_plot_wrap">
-						<svg id="sai2_svg" viewBox="0 0 980 356" style="width:100%;height:auto;display:block;cursor:grab;"></svg>
+						<svg id="sai2_svg" viewBox="0 0 980 386" style="width:100%;height:auto;display:block;cursor:grab;"></svg>
 						<div id="sai2_hover_tip"></div>
 					</div>
 					<div id="sai2_readout_line">
@@ -1576,6 +1641,8 @@
 				</div>
 				<script>
 					var sai2_visual_data = {{ internal_data.splicingPredictions.spliceai2Visual.plotData | tojson }};
+					var sai2_seq_url = "{{ url_for('ajax.spliceai2_seq') }}";
+					var sai2_csrf_token = "{{ csrf_token() }}";
 				</script>
 			{% else %}
 				{{ info('No splicing change predicted by SpliceAI2 on this transcript (<strong>summary score = 0.00</strong>).') }}

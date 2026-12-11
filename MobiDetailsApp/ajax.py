@@ -3187,3 +3187,62 @@ def ms_visual():
         return """
         <span class="w3-padding">Unable to run missense visual (wrong parameters)</span>
         """
+
+
+# -------------------------------------------------------------------
+# web app - ajax to fetch GRCh38 nucleotide slice for SpliceAI2-visual
+
+
+@bp.route('/spliceai2_seq', methods=['POST'])
+def spliceai2_seq():
+    chrom_raw = request.form.get('chrom', '').strip()
+    start_raw = request.form.get('start', '').strip()
+    end_raw = request.form.get('end', '').strip()
+    if not (
+        re.match(r'^(?:[1-9]|1[0-9]|2[0-2]|X|Y|M)\Z', chrom_raw) and
+        re.match(r'^[1-9]\d{0,9}\Z', start_raw) and
+        re.match(r'^[1-9]\d{0,9}\Z', end_raw)
+    ):
+        return jsonify({'error': 'Invalid chromosome or coordinate parameters'}), 400
+    start_int = int(start_raw)
+    end_int = int(end_raw)
+    if start_int < 1 or end_int < start_int:
+        return jsonify({'error': 'Invalid coordinate range'}), 400
+    if (end_int - start_int + 1) > 600:
+        return jsonify({'error': 'Requested window exceeds 600 bp limit'}), 400
+    two_bit_path = '{0}.2bit'.format(
+        md_utilities.local_files['human_genome_hg38']['abs_path']
+    )
+    if not os.path.isfile(two_bit_path):
+        return jsonify({'error': 'GRCh38 2bit reference genome unavailable'}), 503
+    genome = None
+    try:
+        genome = twobitreader.TwoBitFile(two_bit_path)
+        chr_key = 'chr{0}'.format(chrom_raw)
+        if chr_key not in genome:
+            return jsonify({'error': 'Chromosome not found in GRCh38 2bit'}), 404
+        current_chrom = genome[chr_key]
+        chrom_len = len(current_chrom)
+        if start_int > chrom_len:
+            return jsonify({'error': 'Start coordinate exceeds chromosome length'}), 400
+        clamped_end = min(end_int, chrom_len)
+        seq = current_chrom[start_int - 1:clamped_end].upper()
+        if len(seq) != (clamped_end - start_int + 1):
+            return jsonify({'error': 'Unexpected sequence length returned'}), 500
+        return jsonify({
+            'chrom': chrom_raw,
+            'start': start_int,
+            'end': clamped_end,
+            'seq': seq
+        })
+    except Exception:
+        return jsonify({'error': 'GRCh38 2bit reference genome unavailable'}), 503
+    finally:
+        if genome is not None:
+            try:
+                if hasattr(genome, 'close'):
+                    genome.close()
+                elif getattr(genome, '_file_handle', None) is not None:
+                    genome._file_handle.close()
+            except Exception:
+                pass

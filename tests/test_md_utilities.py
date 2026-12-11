@@ -1859,6 +1859,523 @@ def test_parse_spliceai2_record_met_exon14_real_tsv():
     # Verify Exon 14 skipping (o1) binds only to Exon 13 donor (116771655) and Exon 15 acceptor (116774880)
     o1_sites = [(s['type'], s['pos']) for s in res['sites1D'] if 'o1' in s['oids']]
     assert set(o1_sites) == {('don', 116771655), ('acc', 116774880)}
+    # Verify plotData carries uppercased ref/alt for ACGT nucleotide track without altering top-level keys
+    assert res['plotData']['ref'] == 'G'
+    assert res['plotData']['alt'] == 'A'
+    res_lower = md_utilities.parse_spliceai2_record(raw_met, 116771990, 'g', 'a', '+', vv_met, 'NM_000245.4')
+    assert res_lower['plotData']['ref'] == 'G'
+    assert res_lower['plotData']['alt'] == 'A'
+
+
+def test_spliceai2_antisense_genes_and_builder(tmp_path):
+    import os
+
+    tsv_file = tmp_path / 'protein_coding_genes.tsv'
+    tsv_file.write_text(
+        '# GENCODE protein coding genes\n'
+        'gene_id\tchrom\tgene_start\tgene_end\tstrand\n'
+        'ENSG00000186092\tchr1\t65419\t71585\t+\n'
+        'ENSG00000132780.12\tchr1\t45330000\t45340000\t-\n'
+        'ENSG00000132781\tchr1\t45330000\t45340000\t+\n'
+        'ENSG00000198888\tchrM\t3307\t4262\t+\n'
+        'BAD_ID\tchr1\t100\t200\t+\n'
+        'ENSG00000999999\tchr1\tnotanint\t200\t+\n'
+    )
+    tsv_path = str(tsv_file)
+
+    # Exact 1-based closed interval boundaries on OR4F5 [65419, 71585] '+'
+    assert md_utilities.get_spliceai2_antisense_genes('1', 65419, 'A', '+', tsv_path=tsv_path) == ['ENSG00000186092']
+    assert md_utilities.get_spliceai2_antisense_genes('chr1', 71585, 'A', '+', tsv_path=tsv_path) == ['ENSG00000186092']
+    assert md_utilities.get_spliceai2_antisense_genes('1', 65418, 'A', '+', tsv_path=tsv_path) == []
+    assert md_utilities.get_spliceai2_antisense_genes('1', 71586, 'A', '+', tsv_path=tsv_path) == []
+    # Strand filtering & MT -> chrM normalization
+    assert md_utilities.get_spliceai2_antisense_genes('1', 65419, 'A', '-', tsv_path=tsv_path) == []
+    assert md_utilities.get_spliceai2_antisense_genes('MT', 3500, 'G', '+', tsv_path=tsv_path) == ['ENSG00000198888']
+    # Indel span overlap [65417, 65419] hits 65419
+    assert md_utilities.get_spliceai2_antisense_genes('1', 65417, 'ACG', '+', tsv_path=tsv_path) == ['ENSG00000186092']
+    # Version suffix stripping (.12 -> clean ENSG)
+    assert md_utilities.get_spliceai2_antisense_genes('1', 45335000, 'C', '-', tsv_path=tsv_path) == ['ENSG00000132780']
+    # Missing file returns [] gracefully without poisoning cache
+    missing_path = str(tmp_path / 'does_not_exist.tsv')
+    assert md_utilities.get_spliceai2_antisense_genes('1', 65419, 'A', '+', tsv_path=missing_path) == []
+    assert missing_path not in md_utilities._SPLICEAI2_GENES_CACHE
+
+    # mtime cache hit + reload after modification
+    orig_mtime = os.stat(tsv_path).st_mtime
+    assert tsv_path in md_utilities._SPLICEAI2_GENES_CACHE
+    tsv_file.write_text(
+        'gene_id\tchrom\tgene_start\tgene_end\tstrand\n'
+        'ENSG00000186092\tchr1\t65419\t71585\t+\n'
+        'ENSG00000222222.3\tchr1\t65419\t71585\t+\n'
+    )
+    os.utime(tsv_path, (orig_mtime + 5, orig_mtime + 5))
+    reloaded = md_utilities.get_spliceai2_antisense_genes('chr1', 66000, 'A', '+', tsv_path=tsv_path)
+    assert reloaded == ['ENSG00000186092', 'ENSG00000222222']
+
+    # build_spliceai2_antisense_info: Case A (MUTYH/TOE1 already in otherIds on opposite '+' strand)
+    opp_row = _make_sai2_row('chr1', 45335000, 'C', 'T', '+', summary='0.78')
+    other_ids = [
+        {'feature_id': 101, 'gene_symbol': 'MUTYH', 'refseq': 'NM_001128425.2', 'c_name': '536A>G', 'canonical': True, 'strand': '-'},
+        {'feature_id': 202, 'gene_symbol': 'TOE1', 'refseq': 'NM_001370001.1', 'c_name': '100C>T', 'canonical': False, 'strand': '+'},
+        {'feature_id': 201, 'gene_symbol': 'TOE1', 'refseq': 'NM_025077.4', 'c_name': '120C>T', 'canonical': True, 'strand': '+'},
+    ]
+    info_a = md_utilities.build_spliceai2_antisense_info(opp_row, '1-45335000-C-T', other_ids, tsv_path=tsv_path)
+    assert info_a['score'] == '0.78'
+    assert info_a['strand'] == '+'
+    assert info_a['pseudoVcf'] == '1-45335000-C-T'
+    assert [v['feature_id'] for v in info_a['mdVariants']] == [201, 202]
+    assert info_a['ensgGenes'] == []
+
+    # Case B (not in otherIds -> resolves ENSG IDs from TSV)
+    opp_row_b = _make_sai2_row('chr1', 66000, 'A', 'G', '+', summary='0.42')
+    info_b = md_utilities.build_spliceai2_antisense_info(opp_row_b, '1-66000-A-G', [], tsv_path=tsv_path)
+    assert info_b['mdVariants'] == []
+    assert info_b['ensgGenes'] == ['ENSG00000186092', 'ENSG00000222222']
+    assert info_b['score'] == '0.42'
+    assert info_b['color'] == md_utilities.get_splice_predictor_color('spliceai2', 0.42)
+
+    # Case C (missing TSV -> ensgGenes empty, score/color/pseudoVcf preserved)
+    info_c = md_utilities.build_spliceai2_antisense_info(opp_row_b, '1-66000-A-G', None, tsv_path=missing_path)
+    assert info_c['ensgGenes'] == []
+    assert info_c['pseudoVcf'] == '1-66000-A-G'
+    assert info_c['score'] == '0.42'
+
+    # Case D (malformed opposite_record -> None)
+    assert md_utilities.build_spliceai2_antisense_info(['chr1', '100'], '1-100-A-G') is None
+
+
+def test_get_gene_exons_from_vv_json_single_open(tmp_path, monkeypatch):
+    import builtins
+
+    vv_payload = {
+        'transcripts': [
+            {
+                'reference': 'NM_000001.1',
+                'genomic_spans': {
+                    'NC_000007.14': {
+                        'start_position': 1000,
+                        'end_position': 5100,
+                        'exon_structure': [
+                            {'exon_number': 2, 'genomic_start': 5000, 'genomic_end': 5100},
+                            {'exon_number': 1, 'genomic_start': 1000, 'genomic_end': 1100},
+                        ]
+                    }
+                }
+            },
+            {
+                'reference': 'NM_000002.1',
+                'genomic_spans': {
+                    'NC_000007.14': {
+                        'start_position': 1000,
+                        'end_position': 5100,
+                        'exon_structure': [
+                            {'exon_number': 1, 'genomic_start': 1000, 'genomic_end': 1100},
+                            {'exon_number': 2, 'genomic_start': 3000, 'genomic_end': 3100},
+                            {'exon_number': 3, 'genomic_start': 5000, 'genomic_end': 5100},
+                        ]
+                    }
+                }
+            },
+            {
+                'reference': 'NM_000003.1',
+                'genomic_spans': {
+                    'NC_000007.14': {
+                        'start_position': 1000,
+                        'end_position': 5100,
+                        'exon_structure': [
+                            {'exon_number': 1, 'genomic_start': 1000, 'genomic_end': 1150},
+                            {'exon_number': 2, 'genomic_start': 5000, 'genomic_end': 5100},
+                        ]
+                    }
+                }
+            },
+            {
+                'reference': 'NM_999999.1',
+                'genomic_spans': {
+                    'NC_000007.14': {
+                        'start_position': 1000,
+                        'end_position': 5100,
+                        'exon_structure': [
+                            {'exon_number': 1, 'genomic_start': 1000, 'genomic_end': 1200},
+                            {'exon_number': 2, 'genomic_start': 5000, 'genomic_end': 5100},
+                        ]
+                    }
+                }
+            },
+            {
+                'reference': 'NR_000004.1',
+                'genomic_spans': {
+                    'NC_000007.14': {
+                        'start_position': 1000,
+                        'end_position': 5100,
+                        'exon_structure': [
+                            {'exon_number': 1, 'genomic_start': 1000, 'genomic_end': 1100},
+                            {'exon_number': 2, 'genomic_start': 5000, 'genomic_end': 5100},
+                        ]
+                    }
+                }
+            },
+        ]
+    }
+    json_path = tmp_path / 'TESTGENE.json'
+    json_path.write_text(json.dumps(vv_payload))
+
+    monkeypatch.setitem(
+        md_utilities.local_files['variant_validator'],
+        'abs_path',
+        '{0}/'.format(str(tmp_path))
+    )
+
+    real_open = builtins.open
+    open_calls = []
+
+    def counting_open(file_path, *args, **kwargs):
+        if str(file_path).endswith('TESTGENE.json'):
+            open_calls.append(str(file_path))
+        return real_open(file_path, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, 'open', counting_open)
+
+    curr_tx, alt_map = md_utilities.get_gene_exons_from_vv_json(
+        'TESTGENE', 'NM_000001.1', 'NC_000007.14',
+        allowed_transcripts={'NM_000001.1', 'NM_000002.1', 'NM_000003.1', 'NR_000004.1'}
+    )
+    assert len(open_calls) == 1
+    assert curr_tx is not None
+    assert [e['num'] for e in curr_tx['exons']] == [1, 2]
+    assert set(alt_map.keys()) == {'NM_000002.1', 'NM_000003.1'}
+    assert 'NM_999999.1' not in alt_map
+    assert 'NR_000004.1' not in alt_map
+
+    # Backward-compatible get_exons_from_vv_json still returns current_tx
+    legacy_tx = md_utilities.get_exons_from_vv_json('TESTGENE', 'NM_000001.1', 'NC_000007.14')
+    assert legacy_tx == curr_tx
+
+
+def test_find_spliceai2_alt_transcripts_anti_noise_and_clinical_cases():
+    # 1. MET Exon 14 real TSV: NM_000245.4 vs NM_000245.3 (5'/3' UTR drift) & NM_001127500.3 (distant Ex10 diff) -> ZERO alert
+    met_curr = {
+        'tx_start': 116672196,
+        'tx_end': 116798386,
+        'exons': [
+            {'num': 1, 'start': 116672196, 'end': 116672500},
+            {'num': 9, 'start': 116760000, 'end': 116760150},
+            {'num': 10, 'start': 116762000, 'end': 116762140},  # 141 bp
+            {'num': 11, 'start': 116765000, 'end': 116765120},
+            {'num': 13, 'start': 116771500, 'end': 116771654},
+            {'num': 14, 'start': 116771849, 'end': 116771989},
+            {'num': 15, 'start': 116774881, 'end': 116775111},
+            {'num': 21, 'start': 116796000, 'end': 116798386},
+        ]
+    }
+    met_utr_drift = {
+        'tx_start': 116672100,
+        'tx_end': 116798500,
+        'exons': [
+            {'num': 1, 'start': 116672100, 'end': 116672500},  # 5' UTR TSS drift only (same c5)
+            {'num': 9, 'start': 116760000, 'end': 116760150},
+            {'num': 10, 'start': 116762000, 'end': 116762140},
+            {'num': 11, 'start': 116765000, 'end': 116765120},
+            {'num': 13, 'start': 116771500, 'end': 116771654},
+            {'num': 14, 'start': 116771849, 'end': 116771989},
+            {'num': 15, 'start': 116774881, 'end': 116775111},
+            {'num': 21, 'start': 116796000, 'end': 116798500},  # 3' UTR poly-A drift only (same c3)
+        ]
+    }
+    met_alt_ex10 = {
+        'tx_start': 116672196,
+        'tx_end': 116798386,
+        'exons': [
+            {'num': 1, 'start': 116672196, 'end': 116672500},
+            {'num': 9, 'start': 116760000, 'end': 116760150},
+            {'num': 10, 'start': 116762000, 'end': 116762194},  # +54 bp longer Exon 10 (195 bp)
+            {'num': 11, 'start': 116765000, 'end': 116765120},
+            {'num': 13, 'start': 116771500, 'end': 116771654},
+            {'num': 14, 'start': 116771849, 'end': 116771989},
+            {'num': 15, 'start': 116774881, 'end': 116775111},
+            {'num': 21, 'start': 116796000, 'end': 116798386},
+        ]
+    }
+    raw_met_ex14 = (
+        'chr7\t116771990\tG\tA\t+\t0.4\t0.25\t0.04\t0.08\t0.02\t0.01\t0.48\t0.27\t0.05\t'
+        '-79\t129\t-64\t0.9\t0.02\t0.01\t0.9\t0.89\t0.88\t0.0\t0.87\t0.87\t0\t-335\t3122\t'
+        '0.01\t0.01\t0.0\t0.05\t0.05\t0.01\t0.07\t0.05\t0.01\t1128\t4626\t108\t'
+        '0.12\t0.02\t0.01\t0.87\t0.89\t0.87\t0.74\t0.86\t0.86\t-142\t2890\t5398\t'
+        '0.56\t0.42\t0.27\t0.08\t0.07\t0.02\t0.64\t0.48\t0.28\t-335\t-79\t129\t2890\t2890\t2890\t'
+        '0.87\t0.2\t0.07\t0.87\t0.87\t0.07\t0.0\t0.67\t0.0\t0\t-335\t0\t2890\t-142\t5398\t0.9'
+    ).split('\t')
+    met_alt_map = {
+        'NM_000245.3': met_utr_drift,
+        'NM_001127500.3': met_alt_ex10,
+    }
+    assert md_utilities.find_spliceai2_alt_transcripts(
+        raw_met_ex14, 116771990, 'G', 'A', '+', met_curr, met_alt_map,
+        current_transcript='NM_000245.4', gene_symbol='MET'
+    ) == []
+
+    # 2. MET Exon 10 skipping (JG Ex9->Ex11): Trigger (b1) fires on NM_001127500.3 only
+    pos_ex10 = 116761999
+    row_met_ex10_skip = _make_sai2_row('chr7', pos_ex10, 'A', 'G', '+', summary='0.62', overrides={
+        53: '0.62', 56: '0.01', 59: '0.63',
+        62: str(116760151 - pos_ex10), 65: str(116764999 - pos_ex10),
+    })
+    res_met_skip = md_utilities.find_spliceai2_alt_transcripts(
+        row_met_ex10_skip, pos_ex10, 'A', 'G', '+', met_curr, met_alt_map,
+        current_transcript='NM_000245.4', gene_symbol='MET'
+    )
+    assert [r['refseq'] for r in res_met_skip] == ['NM_001127500.3']
+    assert 'Exon 10 skipping' in res_met_skip[0]['summary']
+    assert '-195 bp' in res_met_skip[0]['summary']
+
+    # 3. MET Trigger (b4): JL(Ex9->Ex10) >= 0.25 (shared Ex10.c3, differing Ex10.c5 on NM_001127500.3)
+    row_met_ex9_10_jl = _make_sai2_row('chr7', pos_ex10, 'A', 'G', '+', summary='0.70', overrides={
+        68: '0.70', 71: '0.95', 74: '0.25',
+        77: str(116760151 - pos_ex10), 80: str(116761999 - pos_ex10),
+    })
+    res_met_b4 = md_utilities.find_spliceai2_alt_transcripts(
+        row_met_ex9_10_jl, pos_ex10, 'A', 'G', '+', met_curr, met_alt_map,
+        current_transcript='NM_000245.4', gene_symbol='MET'
+    )
+    assert [r['refseq'] for r in res_met_b4] == ['NM_001127500.3']
+    assert 'Exon 9->10' in res_met_b4[0]['summary']
+    assert 'Exon 10' in res_met_b4[0]['summary']
+
+    # 4. USH2A minus-strand short (NM_007123.5, terminal Ex21 c5=None) vs long (NM_206933.4, internal Ex21 c5->Ex22 c3)
+    ush2a_short = {
+        'tx_start': 20000,
+        'tx_end': 50100,
+        'exons': [
+            {'num': 5, 'start': 50000, 'end': 50100},
+            {'num': 20, 'start': 30000, 'end': 30150},
+            {'num': 21, 'start': 20000, 'end': 20200},  # terminal on '-' -> c3=20201, c5=None
+        ]
+    }
+    ush2a_long = {
+        'tx_start': 5000,
+        'tx_end': 50100,
+        'exons': [
+            {'num': 5, 'start': 50000, 'end': 50100},
+            {'num': 20, 'start': 30000, 'end': 30150},
+            {'num': 21, 'start': 20000, 'end': 20200},  # internal on '-' -> c3=20201, c5=19999
+            {'num': 22, 'start': 15000, 'end': 15180},  # c3=15181, c5=14999
+            {'num': 50, 'start': 5000, 'end': 5150},    # c3=5151, c5=None
+        ]
+    }
+    # 4a. Exon 21 5'ss DL + JL(Ex21->Ex22) on '-' strand -> Trigger (a) & (b3) fire on NM_206933.4
+    pos_u21_don = 19999
+    row_u21_don = _make_sai2_row('chr1', pos_u21_don, 'C', 'T', '-', summary='0.88', overrides={
+        17: '0.88', 20: '0.95', 23: '0.07', 26: '0',
+        68: '0.82', 71: '0.94', 74: '0.12', 77: '0', 80: str(15181 - pos_u21_don),
+    })
+    res_u21 = md_utilities.find_spliceai2_alt_transcripts(
+        row_u21_don, pos_u21_don, 'C', 'T', '-', ush2a_short, {'NM_206933.4': ush2a_long},
+        current_transcript='NM_007123.5', gene_symbol='USH2A',
+        transcript_road_signs={'NM_206933.4': {'mane_select': True, 'mane_plus_clinical': False, 'refseq_select': True}}
+    )
+    assert len(res_u21) == 1
+    assert res_u21[0]['refseq'] == 'NM_206933.4'
+    assert res_u21[0]['maneSelect'] is True
+    assert res_u21[0]['maxDelta'] == '0.88'
+    assert 'Exon 21' in res_u21[0]['summary']
+
+    # 4b. USH2A Trigger (b4): JL(Ex20->Ex21) >= 0.25 (terminal Ex21 (20201, None) vs internal Ex21 (20201, 19999))
+    pos_u21_acc = 20201
+    row_u20_21_jl = _make_sai2_row('chr1', pos_u21_acc, 'T', 'C', '-', summary='0.74', overrides={
+        68: '0.74', 71: '0.92', 74: '0.18',
+        77: str(29999 - pos_u21_acc), 80: '0',
+    })
+    res_u_b4 = md_utilities.find_spliceai2_alt_transcripts(
+        row_u20_21_jl, pos_u21_acc, 'T', 'C', '-', ush2a_short, {'NM_206933.4': ush2a_long},
+        current_transcript='NM_007123.5', gene_symbol='USH2A'
+    )
+    assert [r['refseq'] for r in res_u_b4] == ['NM_206933.4']
+    assert 'Exon 20->21' in res_u_b4[0]['summary']
+
+    # 4c. Out-of-bounds Exon 50 AL on short -> Trigger (a) fires on NM_206933.4
+    pos_u50 = 5151
+    row_u50 = _make_sai2_row('chr1', pos_u50, 'T', 'G', '-', summary='0.65', overrides={
+        41: '0.65', 44: '0.90', 47: '0.25', 50: '0',
+    })
+    res_u50 = md_utilities.find_spliceai2_alt_transcripts(
+        row_u50, pos_u50, 'T', 'G', '-', ush2a_short, {'NM_206933.4': ush2a_long},
+        current_transcript='NM_007123.5', gene_symbol='USH2A'
+    )
+    assert [r['refseq'] for r in res_u50] == ['NM_206933.4']
+    assert "Exon 50 3'ss" in res_u50[0]['summary']
+
+    # 4d. Variant at shared Exon 5->Exon 20 on short vs long -> ZERO alert
+    pos_u5 = 49999
+    row_u5 = _make_sai2_row('chr1', pos_u5, 'C', 'A', '-', summary='0.80', overrides={
+        17: '0.80', 20: '0.95', 23: '0.15', 26: '0',
+        68: '0.78', 71: '0.94', 74: '0.16', 77: '0', 80: str(30151 - pos_u5),
+    })
+    assert md_utilities.find_spliceai2_alt_transcripts(
+        row_u5, pos_u5, 'C', 'A', '-', ush2a_short, {'NM_206933.4': ush2a_long},
+        current_transcript='NM_007123.5', gene_symbol='USH2A'
+    ) == []
+
+    # 5. Cassette-exon skipping & reverse (b1 & b3) + strict 0.24 vs 0.25 boundary
+    tx_no_ex2 = {
+        'tx_start': 1000, 'tx_end': 5100,
+        'exons': [
+            {'num': 1, 'start': 1000, 'end': 1100},
+            {'num': 2, 'start': 5000, 'end': 5100},
+        ]
+    }
+    tx_with_ex2 = {
+        'tx_start': 1000, 'tx_end': 5100,
+        'exons': [
+            {'num': 1, 'start': 1000, 'end': 1100},
+            {'num': 2, 'start': 3000, 'end': 3099},
+            {'num': 3, 'start': 5000, 'end': 5100},
+        ]
+    }
+    pos_cas = 3000
+    # 0.24 stays silent; 0.25 triggers (even with low 1D summary)
+    row_cas_024 = _make_sai2_row('chr2', pos_cas, 'A', 'G', '+', summary='0.10', overrides={
+        53: '0.24', 56: '0.01', 59: '0.25',
+        62: str(1101 - pos_cas), 65: str(4999 - pos_cas),
+    })
+    assert md_utilities.find_spliceai2_alt_transcripts(
+        row_cas_024, pos_cas, 'A', 'G', '+', tx_no_ex2, {'NM_000100.1': tx_with_ex2},
+        current_transcript='NM_000101.1'
+    ) == []
+
+    row_cas_025 = _make_sai2_row('chr2', pos_cas, 'A', 'G', '+', summary='0.10', overrides={
+        53: '0.25', 56: '0.01', 59: '0.26',
+        62: str(1101 - pos_cas), 65: str(4999 - pos_cas),
+    })
+    # Forward: NM_curr lacks cassette Ex2, NM_alt has Ex2 -> (b1) skipping on NM_alt
+    res_cas_fwd = md_utilities.find_spliceai2_alt_transcripts(
+        row_cas_025, pos_cas, 'A', 'G', '+', tx_no_ex2, {'NM_000100.1': tx_with_ex2},
+        current_transcript='NM_000101.1'
+    )
+    assert [r['refseq'] for r in res_cas_fwd] == ['NM_000100.1']
+    assert 'Exon 2 skipping' in res_cas_fwd[0]['summary']
+    # Reverse: NM_curr has cassette Ex2, NM_alt lacks Ex2 -> (b3) canonical adjacent Ex1->Ex2 on NM_alt
+    res_cas_rev = md_utilities.find_spliceai2_alt_transcripts(
+        row_cas_025, pos_cas, 'A', 'G', '+', tx_with_ex2, {'NM_000101.1': tx_no_ex2},
+        current_transcript='NM_000100.1'
+    )
+    assert [r['refseq'] for r in res_cas_rev] == ['NM_000101.1']
+    assert 'Exon 1->2' in res_cas_rev[0]['summary']
+
+    # 1D-only DL == 0.25 triggers via Trigger (a)
+    row_1d_025 = _make_sai2_row('chr2', 3100, 'G', 'A', '+', summary='0.25', overrides={
+        17: '0.25', 20: '0.80', 23: '0.55', 26: '0',
+    })
+    res_1d = md_utilities.find_spliceai2_alt_transcripts(
+        row_1d_025, 3100, 'G', 'A', '+', tx_no_ex2, {'NM_000100.1': tx_with_ex2},
+        current_transcript='NM_000101.1'
+    )
+    assert [r['refseq'] for r in res_1d] == ['NM_000100.1']
+    assert "Exon 2 5'ss" in res_1d[0]['summary']
+
+    # 6. Geometry deduplication, strict priority ranking, cap at 5, and otherIds / road_signs guards
+    def make_alt_cassette(ex2_end):
+        return {
+            'tx_start': 1000, 'tx_end': 5100,
+            'exons': [
+                {'num': 1, 'start': 1000, 'end': 1100},
+                {'num': 2, 'start': 3000, 'end': ex2_end},
+                {'num': 3, 'start': 5000, 'end': 5100},
+            ]
+        }
+
+    alt_7 = {
+        'NM_000200.2': make_alt_cassette(3099),  # same local geom as .3 -> deduplicated out
+        'NM_000200.3': make_alt_cassette(3099),  # newer version wins identical geom (RefSeq Select)
+        'NM_000201.1': make_alt_cassette(3105),  # MANE Select (rank 1)
+        'NM_000202.1': make_alt_cassette(3111),  # MANE Plus Clinical (rank 2)
+        'NM_000203.1': make_alt_cassette(3117),  # MD canonical (rank 3)
+        'NM_000204.5': make_alt_cassette(3123),  # plain v5 (rank 5)
+        'NM_000205.1': make_alt_cassette(3129),  # plain v1 (capped out at max_transcripts=5)
+    }
+    road_signs = {
+        'NM_000201.1': {'mane_select': True, 'mane_plus_clinical': False, 'refseq_select': False},
+        'NM_000202.1': {'mane_select': False, 'mane_plus_clinical': True, 'refseq_select': False},
+        'NM_000200.3': {'mane_select': False, 'mane_plus_clinical': False, 'refseq_select': True},
+    }
+    other_ids_mix = [
+        {'feature_id': 555, 'gene_symbol': 'MYGENE', 'refseq': 'NM_000201.1', 'c_name': '100A>G', 'canonical': False, 'strand': '+'},
+        {'feature_id': 999, 'gene_symbol': 'OTHERGENE', 'refseq': 'NM_000202.1', 'c_name': '200A>G', 'canonical': True, 'strand': '-'},
+    ]
+    res_rank = md_utilities.find_spliceai2_alt_transcripts(
+        row_cas_025, pos_cas, 'A', 'G', '+', tx_no_ex2, alt_7,
+        current_transcript='NM_000101.1', gene_symbol='MYGENE',
+        transcript_road_signs=road_signs, other_ids=other_ids_mix,
+        md_canonical_refseqs={'NM_000203.1'}
+    )
+    assert len(res_rank) == 5
+    assert [r['refseq'] for r in res_rank] == [
+        'NM_000201.1',  # MANE Select
+        'NM_000202.1',  # MANE Plus Clinical
+        'NM_000203.1',  # MD canonical
+        'NM_000200.3',  # RefSeq Select (beat NM_000200.2 on same geom)
+        'NM_000204.5',  # newer version beat NM_000205.1
+    ]
+    assert res_rank[0]['inDb'] is True
+    assert res_rank[0]['featureId'] == 555
+    assert res_rank[0]['cName'] == '100A>G'
+    # Opposite-gene otherIds entry must NOT leak into NM_000202.1
+    assert res_rank[1]['inDb'] is False
+    assert res_rank[1]['featureId'] is None
+    assert res_rank[1]['isCanonical'] is False
+    assert res_rank[2]['isCanonical'] is True
+
+    # Error dict in transcript_road_signs must be handled safely without raising
+    res_err_rs = md_utilities.find_spliceai2_alt_transcripts(
+        row_cas_025, pos_cas, 'A', 'G', '+', tx_no_ex2, {'NM_000201.1': make_alt_cassette(3105)},
+        current_transcript='NM_000101.1', gene_symbol='MYGENE',
+        transcript_road_signs={'error': 'IOError w/ vv file'}
+    )
+    assert len(res_err_rs) == 1
+    assert res_err_rs[0]['maneSelect'] is False
+
+    # 7. Trigger (b2): cryptic 3'ss shift on differing alt exon fires, while shift on shared exon stays silent
+    pos_b2 = 116761981  # +18 bp extension of Exon 10 3'ss (c3=116761999 -> 116761981)
+    row_b2 = _make_sai2_row('chr7', pos_b2, 'A', 'G', '+', summary='0.48', overrides={
+        53: '0.48', 56: '0.01', 59: '0.49',
+        62: str(116760151 - pos_b2), 65: '0',
+    })
+    res_b2 = md_utilities.find_spliceai2_alt_transcripts(
+        row_b2, pos_b2, 'A', 'G', '+', met_curr, met_alt_map,
+        current_transcript='NM_000245.4', gene_symbol='MET'
+    )
+    assert [r['refseq'] for r in res_b2] == ['NM_001127500.3']
+    assert "Exon 10 3'ss shift (+18 bp, in-frame; JG +0.48)" in res_b2[0]['summary']
+
+    # Verify psycopg2.extras.DictRow-like object (list subclass, not dict subclass) works in both helpers
+    class FakeDictRow(list):
+        def __init__(self, data):
+            super(FakeDictRow, self).__init__(data.values())
+            self._map = dict(data)
+
+        def __contains__(self, key):
+            return key in self._map
+
+        def __getitem__(self, key):
+            if isinstance(key, str):
+                return self._map[key]
+            return super(FakeDictRow, self).__getitem__(key)
+
+    fake_row = FakeDictRow({
+        'feature_id': 777, 'gene_symbol': 'MYGENE', 'refseq': 'NM_000201.1',
+        'c_name': '100A>G', 'canonical': True, 'strand': '+'
+    })
+    res_dictrow = md_utilities.find_spliceai2_alt_transcripts(
+        row_cas_025, pos_cas, 'A', 'G', '+', tx_no_ex2, {'NM_000201.1': make_alt_cassette(3105)},
+        current_transcript='NM_000101.1', gene_symbol='MYGENE',
+        other_ids=[fake_row]
+    )
+    assert res_dictrow[0]['inDb'] is True
+    assert res_dictrow[0]['featureId'] == 777
+    assert res_dictrow[0]['isCanonical'] is True
+    opp_dr = md_utilities.build_spliceai2_antisense_info(
+        _make_sai2_row('chr1', 100, 'A', 'G', '+', summary='0.50'), '1-100-A-G', [fake_row]
+    )
+    assert len(opp_dr['mdVariants']) == 1
+    assert opp_dr['mdVariants'][0]['feature_id'] == 777
 
 ## Deprecated - function managed by missense_visual API, not used in MobiDetails anymore
 

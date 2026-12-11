@@ -131,6 +131,7 @@ caddPhredThresholds:
   'decipher': 'https://www.deciphergenomics.org/'
   'eigen': 'http://www.columbia.edu/~ii2135/eigen.html'
   'ensembl_t': 'http://ensembl.org/Homo_sapiens/Transcript/Summary?t='
+  'ensembl_g': 'https://www.ensembl.org/Homo_sapiens/Gene/Summary?g='
   'episignature': ''
   'evs': 'http://evs.gs.washington.edu/EVS/PopStatsServlet?searchBy=chromosome'
   'fathmm': 'http://fathmm.biocompute.org.uk/'

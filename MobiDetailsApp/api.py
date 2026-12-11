@@ -513,6 +513,7 @@ def variant(variant_id=None, caller='browser', api_key=None):
             'spliceai2Top1D': None,
             'spliceai2Visual': None,
             'spliceai2Antisense': None,
+            'spliceai2AltTranscripts': None,
         },
         'positions': {
             'metaDomeColor': None,
@@ -630,7 +631,7 @@ def variant(variant_id=None, caller='browser', api_key=None):
             # query below just to get the correct format for the sub below
             curs.execute(
                 """
-                SELECT refseq
+                SELECT refseq, canonical, variant_creation
                 FROM gene
                 WHERE gene_symbol = %s
                 ORDER BY number_of_exons DESC
@@ -780,7 +781,7 @@ def variant(variant_id=None, caller='browser', api_key=None):
                     # same variant mapped on other isoforms
                     curs.execute(
                         """
-                        SELECT a.feature_id, b.gene_symbol, b.refseq, b.c_name, c.canonical
+                        SELECT a.feature_id, b.gene_symbol, b.refseq, b.c_name, c.canonical, c.strand
                         FROM variant a, variant_feature b, gene c
                         WHERE a.feature_id = b.id
                             AND b.gene_symbol = c.gene_symbol
@@ -809,7 +810,8 @@ def variant(variant_id=None, caller='browser', api_key=None):
                         other_ids = [res_id['feature_id'] for res_id in res_ids]
                         for res_id in res_ids:
                             if mapped_canonical is False and \
-                                    res_id['canonical'] is True:
+                                    res_id['canonical'] is True and \
+                                    res_id['gene_symbol'] == external_data['gene']['symbol']:
                                 mapped_canonical = True
                     if mapped_canonical is False:
                         # get canonical iso
@@ -1699,18 +1701,12 @@ def variant(variant_id=None, caller='browser', api_key=None):
                         else:
                             record = 'Variant not scored by SpliceAI2'
                         # report strong opposite-strand hit when overlapping antisense genes exist
-                        if spliceai2_vf.get('_sai2_antisense'):
-                            opposite_record = spliceai2_vf['_sai2_antisense']
-                            opposite_score = float(opposite_record[md_utilities.external_tools['SpliceAI2']['summary_score_col']])
-                            internal_data['splicingPredictions']['spliceai2Antisense'] = {
-                                'chrom': opposite_record[0],
-                                'pos': opposite_record[1],
-                                'ref': opposite_record[2],
-                                'alt': opposite_record[3],
-                                'strand': opposite_record[4],
-                                'score': '{0:.2f}'.format(opposite_score),
-                                'color': md_utilities.get_splice_predictor_color('spliceai2', opposite_score)
-                            }
+                        if caller == 'browser' and spliceai2_vf.get('_sai2_antisense'):
+                            internal_data['splicingPredictions']['spliceai2Antisense'] = md_utilities.build_spliceai2_antisense_info(
+                                spliceai2_vf['_sai2_antisense'],
+                                external_data['nomenclatures']['hg38PseudoVCF'],
+                                internal_data['admin']['otherIds']
+                            )
                         if isinstance(record, list):
                             external_data['splicingPredictions']['spliceai2Summary'] = record[md_utilities.external_tools['SpliceAI2']['summary_score_col']]
                             internal_data['splicingPredictions']['spliceai2SummaryColor'] = md_utilities.get_splice_predictor_color(
@@ -1718,10 +1714,23 @@ def variant(variant_id=None, caller='browser', api_key=None):
                                 float(external_data['splicingPredictions']['spliceai2Summary'])
                             )
                             if caller == 'browser':
-                                vv_tx_info = md_utilities.get_exons_from_vv_json(
+                                md_nm_set = set(
+                                    row['refseq'] for row in result_all_genes
+                                    if row['refseq'] and row['refseq'].startswith('NM_') and
+                                    row['variant_creation'] in ('ok', 'hg19_mapping_default')
+                                )
+                                for other_row in (internal_data['admin']['otherIds'] or ()):
+                                    if other_row['gene_symbol'] == external_data['gene']['symbol'] and \
+                                            other_row['refseq'] and other_row['refseq'].startswith('NM_'):
+                                        md_nm_set.add(other_row['refseq'])
+                                md_canonical_set = set(
+                                    row['refseq'] for row in result_all_genes if row['canonical']
+                                )
+                                vv_tx_info, alt_tx_map = md_utilities.get_gene_exons_from_vv_json(
                                     external_data['gene']['symbol'],
                                     external_data['gene']['RefSeqTranscript'],
-                                    external_data['VCF']['hg38']['ncbiChr']
+                                    external_data['VCF']['hg38']['ncbiChr'],
+                                    md_nm_set
                                 )
                                 spliceai2_visual = md_utilities.parse_spliceai2_record(
                                     record,
@@ -1736,6 +1745,23 @@ def variant(variant_id=None, caller='browser', api_key=None):
                                 if spliceai2_visual:
                                     internal_data['splicingPredictions']['spliceai2Visual'] = spliceai2_visual
                                     internal_data['splicingPredictions']['spliceai2Top1D'] = spliceai2_visual['top1DTag']
+                                if alt_tx_map:
+                                    alt_tx_hits = md_utilities.find_spliceai2_alt_transcripts(
+                                        record,
+                                        external_data['VCF']['hg38']['pos'],
+                                        external_data['VCF']['hg38']['ref'],
+                                        external_data['VCF']['hg38']['alt'],
+                                        external_data['gene']['strand'],
+                                        vv_tx_info,
+                                        alt_tx_map,
+                                        current_transcript=external_data['gene']['RefSeqTranscript'],
+                                        gene_symbol=external_data['gene']['symbol'],
+                                        transcript_road_signs=transcript_road_signs,
+                                        other_ids=internal_data['admin']['otherIds'],
+                                        md_canonical_refseqs=md_canonical_set
+                                    )
+                                    if alt_tx_hits:
+                                        internal_data['splicingPredictions']['spliceai2AltTranscripts'] = alt_tx_hits
                         elif record == 'No match in SpliceAI2' and variant_type == 'snv':
                             # check whether the SNV position is covered in the SpliceAI2 BED before assigning 0.0
                             spliceai2_bed = '{0}snv/spliceai2_covered.bed.gz'.format(

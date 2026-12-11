@@ -2159,9 +2159,173 @@ $(document).ready(function() {
 var sai2_state = null;
 var SAI2_DEFAULT_READOUT = 'Hover an arc or splice site for exact GRCh38 coordinates and \u0394 scores. Drag horizontally or use \u2212 / + to zoom.';
 var SAI2_VB_W = 980;
+var SAI2_VB_H = 386;
+var SAI2_EXPORT_H = 400;
+var SAI2_CLIP_H = 368;
 var SAI2_X_LEFT = 64;
 var SAI2_X_RIGHT = 956;
 var SAI2_PLOT_W = SAI2_X_RIGHT - SAI2_X_LEFT;
+var SAI2_SEQ_Y_TOP = 354;
+var SAI2_SEQ_Y_BOT = 372;
+var SAI2_SEQ_TEXT_Y = 366.5;
+var SAI2_SEQ_ALT_Y = 383;
+var SAI2_SEQ_MIN_PX_PER_BP = 7.5;
+var SAI2_SEQ_CHUNK_SIZE = 500;
+var SAI2_SEQ_RETRY_COOLDOWN_MS = 10000;
+var SAI2_BASE_COLORS = {
+  A: '#009600',
+  C: '#0000cc',
+  G: '#d17105',
+  T: '#cc0000',
+  N: '#777777'
+};
+
+function sai2_complement_base(base_ch) {
+  var u = String(base_ch || '').toUpperCase();
+  if (u === 'A') {
+    return 'T';
+  }
+  if (u === 'T') {
+    return 'A';
+  }
+  if (u === 'C') {
+    return 'G';
+  }
+  if (u === 'G') {
+    return 'C';
+  }
+  return 'N';
+}
+
+function sai2_revcomp_seq(seq_str) {
+  var s = String(seq_str || '');
+  var out = [];
+  for (var i = s.length - 1; i >= 0; i--) {
+    out.push(sai2_complement_base(s.charAt(i)));
+  }
+  return out.join('');
+}
+
+function sai2_base_color(base_ch) {
+  var u = String(base_ch || '').toUpperCase();
+  return SAI2_BASE_COLORS[u] || SAI2_BASE_COLORS.N;
+}
+
+function sai2_chunk_index(g_pos) {
+  return Math.floor((g_pos - 1) / SAI2_SEQ_CHUNK_SIZE);
+}
+
+function sai2_chunk_bounds(c_idx) {
+  return {
+    start: c_idx * SAI2_SEQ_CHUNK_SIZE + 1,
+    end: (c_idx + 1) * SAI2_SEQ_CHUNK_SIZE
+  };
+}
+
+function sai2_lookup_cached_base(g_pos, cache) {
+  if (g_pos < 1 || !cache) {
+    return null;
+  }
+  var c_idx = sai2_chunk_index(g_pos);
+  var entry = cache[c_idx];
+  if (!entry) {
+    return undefined;
+  }
+  if (g_pos < entry.start || g_pos > entry.end) {
+    return null;
+  }
+  var offset = g_pos - entry.start;
+  if (offset < 0 || offset >= entry.seq.length) {
+    return null;
+  }
+  return entry.seq.charAt(offset);
+}
+
+function sai2_required_ref_chunks(pos, ref_str) {
+  var expected = String(ref_str || '').toUpperCase().replace(/\s+/g, '');
+  if (!expected || typeof pos !== 'number' || isNaN(pos) || pos < 1) {
+    return [];
+  }
+  var check_len = Math.min(expected.length, SAI2_SEQ_CHUNK_SIZE);
+  var c_lo = sai2_chunk_index(pos);
+  var c_hi = sai2_chunk_index(pos + check_len - 1);
+  var out = [];
+  for (var c = c_lo; c <= c_hi; c++) {
+    out.push(c);
+  }
+  return out;
+}
+
+function sai2_verify_ref_against_cache(pos, ref_str, cache) {
+  var expected = String(ref_str || '').toUpperCase().replace(/\s+/g, '');
+  if (!expected || typeof pos !== 'number' || isNaN(pos) || pos < 1) {
+    return 'invalid_ref';
+  }
+  var check_len = Math.min(expected.length, SAI2_SEQ_CHUNK_SIZE);
+  for (var k = 0; k < check_len; k++) {
+    var base = sai2_lookup_cached_base(pos + k, cache);
+    if (base === undefined) {
+      return 'pending';
+    }
+    if (base === null || base.toUpperCase() !== expected.charAt(k)) {
+      return 'mismatch';
+    }
+  }
+  return 'ok';
+}
+
+function sai2_format_variant_alt(ref_str, alt_str, is_flipped) {
+  var ref_u = String(ref_str || '').toUpperCase().replace(/\s+/g, '');
+  var alt_u = String(alt_str || '').toUpperCase().replace(/\s+/g, '');
+  if (!ref_u || !alt_u) {
+    return null;
+  }
+  if (ref_u.length === 1 && alt_u.length === 1) {
+    var alt_disp = is_flipped ? sai2_complement_base(alt_u) : alt_u;
+    var ref_disp = is_flipped ? sai2_complement_base(ref_u) : ref_u;
+    return {
+      kind: 'snv',
+      refDisp: ref_disp,
+      altDisp: alt_disp,
+      label: '\u25b2' + alt_disp,
+      color: sai2_base_color(alt_disp)
+    };
+  }
+  if (ref_u.length > 1 && alt_u.length === 1 && ref_u.charAt(0) === alt_u.charAt(0)) {
+    var del_plus = ref_u.slice(1);
+    var del_disp = is_flipped ? sai2_revcomp_seq(del_plus) : del_plus;
+    var del_lbl = del_disp.length <= 4 ? ('del ' + del_disp) : ('del ' + del_disp.length + ' bp');
+    return {
+      kind: 'del',
+      delStartOffset: 1,
+      delEndOffset: ref_u.length - 1,
+      delDisp: del_disp,
+      label: del_lbl,
+      color: '#c53030'
+    };
+  }
+  if (ref_u.length === 1 && alt_u.length > 1 && ref_u.charAt(0) === alt_u.charAt(0)) {
+    var ins_plus = alt_u.slice(1);
+    var ins_disp = is_flipped ? sai2_revcomp_seq(ins_plus) : ins_plus;
+    var ins_lbl = ins_disp.length <= 4 ? ('+' + ins_disp) : ('+' + ins_disp.length + ' bp');
+    return {
+      kind: 'ins',
+      insDisp: ins_disp,
+      label: ins_lbl,
+      color: '#c53030'
+    };
+  }
+  var c_alt_disp = is_flipped ? sai2_revcomp_seq(alt_u) : alt_u;
+  var c_ref_disp = is_flipped ? sai2_revcomp_seq(ref_u) : ref_u;
+  var c_lbl = c_alt_disp.length <= 6 ? ('ALT: ' + c_alt_disp) : ('ALT: ' + c_alt_disp.length + ' bp');
+  return {
+    kind: 'complex',
+    refDisp: c_ref_disp,
+    altDisp: c_alt_disp,
+    label: c_lbl,
+    color: '#c53030'
+  };
+}
 
 function toggle_spliceai2_detailed() {
   var panel = $('#spliceai2_detailed');
@@ -2256,8 +2420,9 @@ function build_sai2_coord_map(data) {
   var ref_jxns = data.refJxns || [];
   var sites_1d = data.sites1D || [];
 
+  var var_end = data.pos + Math.max(1, (data.ref || '').length) - 1;
   var dom_min = Math.min(data.fullRegion[0], data.autoRegion[0], data.pos - 200);
-  var dom_max = Math.max(data.fullRegion[1], data.autoRegion[1], data.pos + 200);
+  var dom_max = Math.max(data.fullRegion[1], data.autoRegion[1], var_end + 200);
   for (var i = 0; i < exons.length; i++) {
     dom_min = Math.min(dom_min, exons[i].start - 60);
     dom_max = Math.max(dom_max, exons[i].end + 60);
@@ -2315,7 +2480,7 @@ function build_sai2_coord_map(data) {
       }
     }
   }
-  push_iv(data.pos - 40, data.pos + 40);
+  push_iv(data.pos - 55, var_end + 55);
   for (var s_idx = 0; s_idx < sites_1d.length; s_idx++) {
     if (!sites_1d[s_idx].unmeasured) {
       push_iv(sites_1d[s_idx].pos - 40, sites_1d[s_idx].pos + 40);
@@ -2445,7 +2610,14 @@ function build_sai2_coord_map(data) {
 }
 
 function init_spliceai2_visual(data) {
+  if (sai2_state && sai2_state.seq_fetch_timer) {
+    clearTimeout(sai2_state.seq_fetch_timer);
+  }
+  var prev_epoch = sai2_state ? (sai2_state.seq_epoch || 0) : 0;
   var coord_map = build_sai2_coord_map(data);
+  var seq_url_val = (typeof sai2_seq_url !== 'undefined' && sai2_seq_url) ? sai2_seq_url : '';
+  var csrf_val = (typeof sai2_csrf_token !== 'undefined' && sai2_csrf_token) ? sai2_csrf_token : '';
+  var seq_chrom_val = String(data.chrom || '').replace(/^chr/i, '').replace(/^MT$/i, 'M');
   sai2_state = {
     data: data,
     coord_map: coord_map,
@@ -2460,7 +2632,18 @@ function init_spliceai2_visual(data) {
     drag_is_compressed: true,
     drag_start_x: 0,
     drag_start_range: null,
-    raf_id: null
+    raf_id: null,
+    seq_url: seq_url_val,
+    csrf_token: csrf_val,
+    seq_chrom: seq_chrom_val,
+    seq_cache: {},
+    seq_inflight: {},
+    seq_failed_chunks: {},
+    seq_unavailable: false,
+    seq_ref_verified: null,
+    seq_ref_error: null,
+    seq_fetch_timer: null,
+    seq_epoch: prev_epoch + 1
   };
 
   // populate outcome filter dropdown
@@ -2516,6 +2699,9 @@ function init_spliceai2_visual(data) {
       if (sai2_state && sai2_state.dragging) {
         sai2_state.dragging = false;
         svg.classList.remove('sai2-dragging');
+        if (sai2_state.seq_fetch_timer) {
+          sai2_schedule_seq_fetch(sai2_state);
+        }
       }
     }
 
@@ -2654,7 +2840,7 @@ function zoom_spliceai2_plot(factor, anchor_frac) {
   var b_max = is_comp ? cm.u_total : cm.dom_max;
   var max_span = Math.max(1e-6, b_max - b_min);
   var cur_span = Math.max(1e-6, hi - lo);
-  var min_span = is_comp ? Math.min(max_span, 140) : Math.min(max_span, 400);
+  var min_span = Math.min(max_span, 40);
   // never zoom out when clicking Zoom + after a cross-scale switch
   var eff_min = factor < 1 ? Math.min(cur_span, min_span) : min_span;
   var new_span = Math.max(eff_min, Math.min(max_span, cur_span * factor));
@@ -2686,6 +2872,21 @@ function zoom_spliceai2_plot(factor, anchor_frac) {
   schedule_sai2_render();
 }
 
+function zoom_spliceai2_base() {
+  if (!sai2_state) {
+    return;
+  }
+  clear_sai2_hover();
+  var data = sai2_state.data;
+  var cm = sai2_state.coord_map;
+  var ref_len = Math.max(1, (data.ref || '').length);
+  var center = data.pos + Math.floor((ref_len - 1) / 2);
+  var clamped = clamp_sai2_range(center - 45, center + 45, Math.max(1, cm.dom_min), cm.dom_max);
+  sai2_state.view_min = clamped[0];
+  sai2_state.view_max = clamped[1];
+  render_spliceai2_sashimi();
+}
+
 function reset_spliceai2_zoom() {
   if (!sai2_state) {
     return;
@@ -2715,9 +2916,9 @@ function download_spliceai2_svg() {
   clear_sai2_hover();
   var clone = svg.cloneNode(true);
   clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
-  clone.setAttribute('viewBox', '0 0 980 370');
-  clone.setAttribute('width', '980');
-  clone.setAttribute('height', '370');
+  clone.setAttribute('viewBox', '0 0 ' + SAI2_VB_W + ' ' + SAI2_EXPORT_H);
+  clone.setAttribute('width', String(SAI2_VB_W));
+  clone.setAttribute('height', String(SAI2_EXPORT_H));
   clone.removeAttribute('style');
   clone.classList.remove('sai2-dragging');
 
@@ -2725,15 +2926,15 @@ function download_spliceai2_svg() {
   var bg_rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
   bg_rect.setAttribute('x', '0');
   bg_rect.setAttribute('y', '0');
-  bg_rect.setAttribute('width', '980');
-  bg_rect.setAttribute('height', '370');
+  bg_rect.setAttribute('width', String(SAI2_VB_W));
+  bg_rect.setAttribute('height', String(SAI2_EXPORT_H));
   bg_rect.setAttribute('fill', '#ffffff');
   clone.insertBefore(bg_rect, clone.firstChild);
 
   // append subtle watermark only on exported SVG files
   var wm_text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
   wm_text.setAttribute('x', '956');
-  wm_text.setAttribute('y', '363');
+  wm_text.setAttribute('y', '393');
   wm_text.setAttribute('text-anchor', 'end');
   wm_text.setAttribute('font-family', 'Arial,sans-serif');
   wm_text.setAttribute('font-size', '9.5');
@@ -2870,7 +3071,8 @@ function render_spliceai2_sashimi() {
   var all_exons = data.exons || [];
   var g_min = sai2_state.view_min;
   var g_max = sai2_state.view_max;
-  var span_kb = ((g_max - g_min) / 1000).toFixed(1);
+  var span_bp = Math.max(1, Math.round(g_max - g_min));
+  var span_txt = span_bp < 1000 ? (span_bp + ' bp') : ((span_bp / 1000).toFixed(1) + ' kb');
   var coord_txt = data.chrom + ':' + Math.round(g_min).toLocaleString() + '\u2013' + Math.round(g_max).toLocaleString();
 
   var vis_nums = [];
@@ -2883,10 +3085,10 @@ function render_spliceai2_sashimi() {
   var win_info = document.getElementById('sai2_window_info');
   if (win_info) {
     if (vis_nums.length) {
-      win_info.textContent = 'Exons ' + Math.min.apply(null, vis_nums) + '\u2013' + Math.max.apply(null, vis_nums) + ' (' + coord_txt + ', ' + span_kb + ' kb)';
+      win_info.textContent = 'Exons ' + Math.min.apply(null, vis_nums) + '\u2013' + Math.max.apply(null, vis_nums) + ' (' + coord_txt + ', ' + span_txt + ')';
     }
     else {
-      win_info.textContent = coord_txt + ' (' + span_kb + ' kb)';
+      win_info.textContent = coord_txt + ' (' + span_txt + ')';
     }
   }
 
@@ -2898,7 +3100,7 @@ function render_spliceai2_sashimi() {
   var svg_parts = [];
 
   // clip all scrolling track content cleanly to the plot area so off-screen arcs never glue to borders
-  svg_parts.push('<defs><clipPath id="sai2_plot_clip"><rect x="' + x_left + '" y="18" width="' + SAI2_PLOT_W + '" height="338"/></clipPath></defs>');
+  svg_parts.push('<defs><clipPath id="sai2_plot_clip"><rect x="' + x_left + '" y="18" width="' + SAI2_PLOT_W + '" height="' + SAI2_CLIP_H + '"/></clipPath></defs>');
 
   // vertical dashed variant cursor across all tracks
   if (data.pos >= g_min && data.pos <= g_max) {
@@ -3389,10 +3591,418 @@ function render_spliceai2_sashimi() {
     }
   }
 
+  render_sai2_seq_track(sai2_state, x_of, g_min, g_max, is_compressed, svg_parts);
+
   svg.innerHTML = svg_parts.join('');
   sai2_state.hover_el = null;
   apply_sai2_outcome_opacity();
   update_sai2_default_readout();
+}
+
+function sai2_compute_seq_segments(state, g_min, g_max, is_compressed) {
+  var eligible = [];
+  var compressed = [];
+  if (!is_compressed) {
+    var px_per_bp = SAI2_PLOT_W / Math.max(1e-6, g_max - g_min);
+    var lo = Math.max(1, Math.ceil(g_min));
+    var hi = Math.floor(g_max);
+    if (px_per_bp >= SAI2_SEQ_MIN_PX_PER_BP && hi >= lo) {
+      eligible.push({ s: lo, e: hi, pxPerBp: px_per_bp });
+    }
+    return { eligible: eligible, compressed: compressed, hasEligible: eligible.length > 0 };
+  }
+  var cm = state.coord_map;
+  var u_min = cm.g_to_u(g_min);
+  var u_max = cm.g_to_u(g_max);
+  var px_per_u = SAI2_PLOT_W / Math.max(1e-6, u_max - u_min);
+  var segs = cm.segs || [];
+  for (var i = 0; i < segs.length; i++) {
+    var seg = segs[i];
+    if (seg.e < g_min || seg.s > g_max) {
+      continue;
+    }
+    var vis_s = Math.max(g_min, seg.s);
+    var vis_e = Math.min(g_max, seg.e);
+    if (vis_e <= vis_s) {
+      continue;
+    }
+    var seg_px_per_bp = px_per_u * seg.slope;
+    if (seg_px_per_bp >= SAI2_SEQ_MIN_PX_PER_BP) {
+      var g_lo = Math.max(1, Math.ceil(vis_s));
+      var g_hi = Math.floor(vis_e);
+      if (eligible.length && g_lo <= eligible[eligible.length - 1].e) {
+        g_lo = eligible[eligible.length - 1].e + 1;
+      }
+      if (g_hi >= g_lo) {
+        eligible.push({ s: g_lo, e: g_hi, pxPerBp: seg_px_per_bp });
+      }
+    }
+    else {
+      compressed.push({ s: vis_s, e: vis_e, pxPerBp: seg_px_per_bp });
+    }
+  }
+  return { eligible: eligible, compressed: compressed, hasEligible: eligible.length > 0 };
+}
+
+function sai2_has_inflight_chunk(chunk_list, state) {
+  for (var i = 0; i < chunk_list.length; i++) {
+    if (state.seq_inflight[chunk_list[i]]) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function sai2_has_recent_failed_chunk(chunk_list, state, now_ms) {
+  for (var i = 0; i < chunk_list.length; i++) {
+    var ts = state.seq_failed_chunks[chunk_list[i]];
+    if (ts && (now_ms - ts) < SAI2_SEQ_RETRY_COOLDOWN_MS) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function sai2_needed_seq_chunks(state, seq_layout) {
+  var seen = {};
+  var out = [];
+  var now_ms = Date.now();
+  function add_chunk(c_idx) {
+    if (c_idx < 0 || seen[c_idx]) {
+      return;
+    }
+    seen[c_idx] = true;
+    if (state.seq_cache[c_idx] || state.seq_inflight[c_idx]) {
+      return;
+    }
+    var fail_ts = state.seq_failed_chunks[c_idx];
+    if (fail_ts && (now_ms - fail_ts) < SAI2_SEQ_RETRY_COOLDOWN_MS) {
+      return;
+    }
+    out.push(c_idx);
+  }
+  var eligible = seq_layout.eligible || [];
+  for (var i = 0; i < eligible.length; i++) {
+    var c_lo = sai2_chunk_index(eligible[i].s);
+    var c_hi = sai2_chunk_index(eligible[i].e);
+    for (var c = c_lo; c <= c_hi; c++) {
+      add_chunk(c);
+    }
+  }
+  if (state.seq_ref_verified === null) {
+    var ref_chunks = sai2_required_ref_chunks(state.data.pos, state.data.ref);
+    for (var r = 0; r < ref_chunks.length; r++) {
+      add_chunk(ref_chunks[r]);
+    }
+  }
+  return out;
+}
+
+function sai2_fetch_seq_chunks(state, chunk_indices) {
+  if (!state || !state.seq_url || !state.seq_chrom || state.seq_unavailable || state.seq_ref_verified === false) {
+    return;
+  }
+  if (typeof $ === 'undefined' || !$.ajax) {
+    return;
+  }
+  for (var i = 0; i < chunk_indices.length; i++) {
+    (function(c_idx) {
+      if (state.seq_cache[c_idx] || state.seq_inflight[c_idx]) {
+        return;
+      }
+      state.seq_inflight[c_idx] = true;
+      var bounds = sai2_chunk_bounds(c_idx);
+      var req_epoch = state.seq_epoch;
+      var req_headers = {};
+      if (state.csrf_token) {
+        req_headers['X-CSRFToken'] = state.csrf_token;
+      }
+      $.ajax({
+        url: state.seq_url,
+        type: 'POST',
+        dataType: 'json',
+        headers: req_headers,
+        data: {
+          chrom: state.seq_chrom,
+          start: bounds.start,
+          end: bounds.end
+        }
+      }).done(function(resp) {
+        if (sai2_state !== state || state.seq_epoch !== req_epoch) {
+          return;
+        }
+        if (resp && typeof resp.seq === 'string' && typeof resp.start === 'number' && typeof resp.end === 'number') {
+          state.seq_cache[c_idx] = {
+            start: resp.start,
+            end: resp.end,
+            seq: resp.seq.toUpperCase()
+          };
+          delete state.seq_failed_chunks[c_idx];
+          if (state.seq_ref_verified === null) {
+            var v_res = sai2_verify_ref_against_cache(state.data.pos, state.data.ref, state.seq_cache);
+            if (v_res === 'ok') {
+              state.seq_ref_verified = true;
+            }
+            else if (v_res === 'mismatch' || v_res === 'invalid_ref') {
+              state.seq_ref_verified = false;
+              state.seq_ref_error = v_res;
+            }
+          }
+        }
+        else {
+          state.seq_failed_chunks[c_idx] = Date.now();
+        }
+      }).fail(function(xhr) {
+        if (sai2_state !== state || state.seq_epoch !== req_epoch) {
+          return;
+        }
+        if (xhr && xhr.status === 503) {
+          state.seq_unavailable = true;
+        }
+        else {
+          state.seq_failed_chunks[c_idx] = Date.now();
+        }
+      }).always(function() {
+        delete state.seq_inflight[c_idx];
+        if (sai2_state === state && state.seq_epoch === req_epoch) {
+          schedule_sai2_render();
+        }
+      });
+    })(chunk_indices[i]);
+  }
+}
+
+function sai2_schedule_seq_fetch(state) {
+  if (!state || !state.seq_url || !state.seq_chrom || state.seq_unavailable || state.seq_ref_verified === false) {
+    return;
+  }
+  if (state.seq_fetch_timer) {
+    clearTimeout(state.seq_fetch_timer);
+    state.seq_fetch_timer = null;
+  }
+  var delay = state.dragging ? 90 : 30;
+  state.seq_fetch_timer = setTimeout(function() {
+    state.seq_fetch_timer = null;
+    if (sai2_state !== state || state.seq_unavailable || state.seq_ref_verified === false) {
+      return;
+    }
+    var cur_layout = sai2_compute_seq_segments(state, state.view_min, state.view_max, is_sai2_compressed());
+    if (!cur_layout.hasEligible) {
+      return;
+    }
+    var missing = sai2_needed_seq_chunks(state, cur_layout);
+    if (missing.length) {
+      sai2_fetch_seq_chunks(state, missing);
+    }
+  }, delay);
+}
+
+function render_sai2_seq_track(state, x_of, g_min, g_max, is_compressed, svg_parts) {
+  var x_left = SAI2_X_LEFT;
+  var x_right = SAI2_X_RIGHT;
+  var x_mid = (x_left + x_right) * 0.5;
+  var seq_layout = sai2_compute_seq_segments(state, g_min, g_max, is_compressed);
+  var strip_lbl = x_of.flipped ? "5'\u21923' (\u2212)" : 'GRCh38 (+)';
+
+  if (!seq_layout.hasEligible) {
+    svg_parts.push('<line x1="' + x_left + '" y1="' + SAI2_SEQ_Y_TOP + '" x2="' + x_right + '" y2="' + SAI2_SEQ_Y_TOP + '" stroke="#e2e8f0" stroke-width="1" shape-rendering="crispEdges"/>');
+    svg_parts.push('<line x1="' + x_left + '" y1="' + SAI2_SEQ_Y_BOT + '" x2="' + x_right + '" y2="' + SAI2_SEQ_Y_BOT + '" stroke="#e2e8f0" stroke-width="1" shape-rendering="crispEdges"/>');
+    svg_parts.push('<text x="' + (x_left - 6) + '" y="' + SAI2_SEQ_TEXT_Y + '" text-anchor="end" font-family="Arial,sans-serif" font-size="9" font-weight="700" fill="#94a3b8">' + sai2_esc_html(strip_lbl) + '</text>');
+    svg_parts.push('<text x="' + x_mid.toFixed(1) + '" y="' + SAI2_SEQ_TEXT_Y + '" text-anchor="middle" font-family="Arial,sans-serif" font-size="10" fill="#94a3b8">Zoom in (\u00b145 bp) to view GRCh38 nucleotide sequence</text>');
+    return;
+  }
+
+  svg_parts.push('<line x1="' + x_left + '" y1="' + SAI2_SEQ_Y_TOP + '" x2="' + x_right + '" y2="' + SAI2_SEQ_Y_TOP + '" stroke="#cbd5e1" stroke-width="1" shape-rendering="crispEdges"/>');
+  svg_parts.push('<line x1="' + x_left + '" y1="' + SAI2_SEQ_Y_BOT + '" x2="' + x_right + '" y2="' + SAI2_SEQ_Y_BOT + '" stroke="#cbd5e1" stroke-width="1" shape-rendering="crispEdges"/>');
+  svg_parts.push('<text x="' + (x_left - 6) + '" y="' + SAI2_SEQ_TEXT_Y + '" text-anchor="end" font-family="Arial,sans-serif" font-size="9" font-weight="700" fill="#475569">' + sai2_esc_html(strip_lbl) + '</text>');
+
+  svg_parts.push('<g clip-path="url(#sai2_plot_clip)">');
+
+  if (state.seq_unavailable) {
+    svg_parts.push('<text x="' + x_mid.toFixed(1) + '" y="' + SAI2_SEQ_TEXT_Y + '" text-anchor="middle" font-family="Arial,sans-serif" font-size="10" fill="#64748b">GRCh38 reference sequence unavailable</text>');
+    svg_parts.push('</g>');
+    return;
+  }
+
+  var data = state.data;
+  if (state.seq_ref_verified === null) {
+    var v_status = sai2_verify_ref_against_cache(data.pos, data.ref, state.seq_cache);
+    if (v_status === 'ok') {
+      state.seq_ref_verified = true;
+    }
+    else if (v_status === 'mismatch' || v_status === 'invalid_ref') {
+      state.seq_ref_verified = false;
+      state.seq_ref_error = v_status;
+    }
+  }
+
+  if (state.seq_ref_verified === false) {
+    var err_msg = state.seq_ref_error === 'invalid_ref'
+      ? 'Reference allele unavailable \u2014 nucleotide track disabled'
+      : 'Reference sequence mismatch at variant position \u2014 nucleotide track disabled';
+    svg_parts.push('<text x="' + x_mid.toFixed(1) + '" y="' + SAI2_SEQ_TEXT_Y + '" text-anchor="middle" font-family="Arial,sans-serif" font-size="10" fill="#64748b">' + err_msg + '</text>');
+    svg_parts.push('</g>');
+    return;
+  }
+
+  var missing_chunks = sai2_needed_seq_chunks(state, seq_layout);
+  if (missing_chunks.length) {
+    sai2_schedule_seq_fetch(state);
+  }
+
+  if (state.seq_ref_verified === null) {
+    var ref_chunks = sai2_required_ref_chunks(data.pos, data.ref);
+    var ref_active = Boolean(state.seq_fetch_timer) || sai2_has_inflight_chunk(ref_chunks, state);
+    var ref_failed = !ref_active && sai2_has_recent_failed_chunk(ref_chunks, state, Date.now());
+    var wait_msg = ref_failed
+      ? 'GRCh38 sequence temporarily unavailable'
+      : (state.seq_url ? 'Loading GRCh38 sequence\u2026' : 'GRCh38 reference sequence unavailable');
+    svg_parts.push('<text x="' + x_mid.toFixed(1) + '" y="' + SAI2_SEQ_TEXT_Y + '" text-anchor="middle" font-family="Arial,sans-serif" font-size="10" fill="#64748b">' + wait_msg + '</text>');
+    svg_parts.push('</g>');
+    return;
+  }
+
+  // quiet compressed-gap bands for compressed introns adjacent to base-resolution segments
+  var comp_segs = seq_layout.compressed || [];
+  for (var ci = 0; ci < comp_segs.length; ci++) {
+    var cseg = comp_segs[ci];
+    var cx1 = x_of(cseg.s);
+    var cx2 = x_of(cseg.e);
+    var cl = Math.min(cx1, cx2) + 4;
+    var cr = Math.max(cx1, cx2) - 4;
+    if (cr - cl >= 2) {
+      svg_parts.push('<rect x="' + cl.toFixed(1) + '" y="' + (SAI2_SEQ_Y_TOP + 1) + '" width="' + (cr - cl).toFixed(1) + '" height="16" fill="#f1f5f9"/>');
+      if (cr - cl >= 22) {
+        svg_parts.push('<text x="' + ((cl + cr) * 0.5).toFixed(1) + '" y="' + SAI2_SEQ_TEXT_Y + '" text-anchor="middle" font-family="Arial,sans-serif" font-size="10" fill="#94a3b8" class="sai2-seq-base">\u00b7\u00b7\u00b7</text>');
+      }
+    }
+  }
+
+  // subtle REF highlight background behind base letters when variant sits in an eligible segment
+  var eligible = seq_layout.eligible || [];
+  var var_info = sai2_format_variant_alt(data.ref, data.alt, x_of.flipped);
+  var var_start = data.pos;
+  var var_end = data.pos + Math.max(1, (data.ref || '').length) - 1;
+  var var_tip = sai2_esc_html(
+    (data.cName || '') + ' (' + data.chrom + ':' + data.pos.toLocaleString() + ' ' + (data.ref || '') + '>' + (data.alt || '') + ')'
+  );
+  var var_overlay = null;
+
+  if (var_info) {
+    if (var_info.kind === 'snv') {
+      for (var vs = 0; vs < eligible.length; vs++) {
+        if (eligible[vs].s <= var_start && var_start <= eligible[vs].e) {
+          var cell_w = Math.max(7.5, Math.min(18, eligible[vs].pxPerBp));
+          var vx = x_of(var_start);
+          svg_parts.push('<g class="sai2-interactive" data-tip="' + var_tip + '"><rect x="' + (vx - cell_w * 0.5).toFixed(1) + '" y="' + (SAI2_SEQ_Y_TOP + 1) + '" width="' + cell_w.toFixed(1) + '" height="16" rx="1.5" fill="#fee2e2" stroke="#c53030" stroke-width="0.9"/></g>');
+          var_overlay = { kind: 'snv', ax: vx };
+          break;
+        }
+      }
+    }
+    else if (var_info.kind === 'del') {
+      var del_s = var_start + var_info.delStartOffset;
+      var del_e = var_start + var_info.delEndOffset;
+      for (var vd = 0; vd < eligible.length; vd++) {
+        if (eligible[vd].s <= del_e && eligible[vd].e >= del_s) {
+          var hi_ds = Math.max(del_s, eligible[vd].s);
+          var hi_de = Math.min(del_e, eligible[vd].e);
+          var dx1 = x_of(hi_ds);
+          var dx2 = x_of(hi_de);
+          var d_half = Math.max(3.75, Math.min(9, eligible[vd].pxPerBp * 0.5));
+          var dl = Math.min(dx1, dx2) - d_half;
+          var dr = Math.max(dx1, dx2) + d_half;
+          svg_parts.push('<g class="sai2-interactive" data-tip="' + var_tip + '"><rect x="' + dl.toFixed(1) + '" y="' + (SAI2_SEQ_Y_TOP + 1) + '" width="' + (dr - dl).toFixed(1) + '" height="16" rx="1.5" fill="#fee2e2" stroke="#c53030" stroke-width="0.9"/></g>');
+          var_overlay = { kind: 'del', l: dl, r: dr, ax: (dl + dr) * 0.5 };
+          break;
+        }
+      }
+    }
+    else if (var_info.kind === 'ins') {
+      for (var vi = 0; vi < eligible.length; vi++) {
+        if (eligible[vi].s <= var_start + 1 && eligible[vi].e >= var_start) {
+          var ix = x_of(var_start + 0.5);
+          var_overlay = { kind: 'ins', ax: ix };
+          break;
+        }
+      }
+    }
+    else if (var_info.kind === 'complex') {
+      for (var vc = 0; vc < eligible.length; vc++) {
+        if (eligible[vc].s <= var_end && eligible[vc].e >= var_start) {
+          var hi_cs = Math.max(var_start, eligible[vc].s);
+          var hi_ce = Math.min(var_end, eligible[vc].e);
+          var cx_a = x_of(hi_cs);
+          var cx_b = x_of(hi_ce);
+          var c_half = Math.max(3.75, Math.min(9, eligible[vc].pxPerBp * 0.5));
+          var c_l = Math.min(cx_a, cx_b) - c_half;
+          var c_r = Math.max(cx_a, cx_b) + c_half;
+          svg_parts.push('<g class="sai2-interactive" data-tip="' + var_tip + '"><rect x="' + c_l.toFixed(1) + '" y="' + (SAI2_SEQ_Y_TOP + 1) + '" width="' + (c_r - c_l).toFixed(1) + '" height="16" rx="1.5" fill="#fee2e2" stroke="#c53030" stroke-width="0.9"/></g>');
+          var_overlay = { kind: 'complex', ax: (c_l + c_r) * 0.5 };
+          break;
+        }
+      }
+    }
+  }
+
+  // render cached nucleotide bases at exact genomic positions
+  var drawn_bases = 0;
+  var vis_missing_chunks = [];
+  for (var ei = 0; ei < eligible.length; ei++) {
+    var eseg = eligible[ei];
+    var fsize = eseg.pxPerBp < 9.0 ? '9.5' : '10.5';
+    for (var g = eseg.s; g <= eseg.e; g++) {
+      var raw_base = sai2_lookup_cached_base(g, state.seq_cache);
+      if (raw_base === undefined) {
+        var mc = sai2_chunk_index(g);
+        if (vis_missing_chunks.indexOf(mc) === -1) {
+          vis_missing_chunks.push(mc);
+        }
+        continue;
+      }
+      if (raw_base === null) {
+        continue;
+      }
+      var disp_base = x_of.flipped ? sai2_complement_base(raw_base) : raw_base.toUpperCase();
+      var base_col = sai2_base_color(disp_base);
+      var bx = x_of(g);
+      svg_parts.push('<text class="sai2-seq-base" x="' + bx.toFixed(1) + '" y="' + SAI2_SEQ_TEXT_Y + '" text-anchor="middle" font-family="\'SFMono-Regular\',Consolas,\'Liberation Mono\',Menlo,monospace" font-size="' + fsize + '" font-weight="700" fill="' + base_col + '">' + disp_base + '</text>');
+      drawn_bases++;
+    }
+  }
+
+  // draw deletion strikethrough, insertion caret, and oriented ALT indicator row (y=383, inside clipPath)
+  if (var_info && var_overlay) {
+    if (var_overlay.kind === 'del') {
+      svg_parts.push('<line x1="' + (var_overlay.l + 1).toFixed(1) + '" y1="363" x2="' + (var_overlay.r - 1).toFixed(1) + '" y2="363" stroke="#c53030" stroke-width="1.2" class="sai2-seq-base"/>');
+    }
+    else if (var_overlay.kind === 'ins') {
+      svg_parts.push('<g class="sai2-interactive" data-tip="' + var_tip + '">');
+      svg_parts.push('<rect x="' + (var_overlay.ax - 4).toFixed(1) + '" y="' + SAI2_SEQ_Y_TOP + '" width="8" height="18" fill="transparent"/>');
+      svg_parts.push('<line x1="' + var_overlay.ax.toFixed(1) + '" y1="354.5" x2="' + var_overlay.ax.toFixed(1) + '" y2="371.5" stroke="#c53030" stroke-width="1.6"/>');
+      svg_parts.push('<line x1="' + (var_overlay.ax - 2.5).toFixed(1) + '" y1="354.5" x2="' + (var_overlay.ax + 2.5).toFixed(1) + '" y2="354.5" stroke="#c53030" stroke-width="1.4"/>');
+      svg_parts.push('<line x1="' + (var_overlay.ax - 2.5).toFixed(1) + '" y1="371.5" x2="' + (var_overlay.ax + 2.5).toFixed(1) + '" y2="371.5" stroke="#c53030" stroke-width="1.4"/>');
+      svg_parts.push('</g>');
+    }
+    var alt_x = Math.max(x_left + 22, Math.min(x_right - 22, var_overlay.ax));
+    svg_parts.push('<g class="sai2-interactive" data-tip="' + var_tip + '"><text x="' + alt_x.toFixed(1) + '" y="' + SAI2_SEQ_ALT_Y + '" text-anchor="middle" font-family="\'SFMono-Regular\',Consolas,\'Liberation Mono\',Menlo,monospace" font-size="9.5" font-weight="700" fill="' + var_info.color + '">' + sai2_esc_html(var_info.label) + '</text></g>');
+  }
+
+  if (vis_missing_chunks.length) {
+    var vis_active = Boolean(state.seq_fetch_timer) || sai2_has_inflight_chunk(vis_missing_chunks, state);
+    var vis_failed = !vis_active && sai2_has_recent_failed_chunk(vis_missing_chunks, state, Date.now());
+    if (vis_failed) {
+      var fail_y = drawn_bases === 0 ? SAI2_SEQ_TEXT_Y : SAI2_SEQ_ALT_Y;
+      var fail_x = drawn_bases === 0 ? x_mid : (x_right - 4);
+      var fail_anc = drawn_bases === 0 ? 'middle' : 'end';
+      svg_parts.push('<text x="' + fail_x.toFixed(1) + '" y="' + fail_y + '" text-anchor="' + fail_anc + '" font-family="Arial,sans-serif" font-size="9.5" fill="#64748b">GRCh38 sequence temporarily unavailable</text>');
+    }
+    else if (drawn_bases === 0) {
+      svg_parts.push('<text x="' + x_mid.toFixed(1) + '" y="' + SAI2_SEQ_TEXT_Y + '" text-anchor="middle" font-family="Arial,sans-serif" font-size="10" fill="#64748b">Loading GRCh38 sequence\u2026</text>');
+    }
+  }
+
+  svg_parts.push('</g>');
 }
 
 function apply_sai2_outcome_opacity() {
