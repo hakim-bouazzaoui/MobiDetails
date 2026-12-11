@@ -2349,7 +2349,7 @@ function download_spliceai2_svg() {
   var clone = svg.cloneNode(true);
   clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
   clone.setAttribute('width', '980');
-  clone.setAttribute('height', '338');
+  clone.setAttribute('height', '356');
   clone.removeAttribute('style');
 
   // prepend a crisp white background so standalone viewers do not render transparency as dark
@@ -2357,7 +2357,7 @@ function download_spliceai2_svg() {
   bg_rect.setAttribute('x', '0');
   bg_rect.setAttribute('y', '0');
   bg_rect.setAttribute('width', '980');
-  bg_rect.setAttribute('height', '338');
+  bg_rect.setAttribute('height', '356');
   bg_rect.setAttribute('fill', '#ffffff');
   clone.insertBefore(bg_rect, clone.firstChild);
 
@@ -2580,13 +2580,13 @@ function render_spliceai2_sashimi() {
   // vertical dashed variant cursor across all tracks
   if (data.pos >= g_min && data.pos <= g_max) {
     var var_x = x_of(data.pos);
-    svg_parts.push('<line x1="' + var_x.toFixed(1) + '" y1="22" x2="' + var_x.toFixed(1) + '" y2="306" stroke="#c53030" stroke-width="1" stroke-dasharray="3,3" stroke-opacity="0.65"/>');
+    svg_parts.push('<line x1="' + var_x.toFixed(1) + '" y1="20" x2="' + var_x.toFixed(1) + '" y2="320" stroke="#c53030" stroke-width="1" stroke-dasharray="3,3" stroke-opacity="0.65"/>');
     var label_x = Math.max(x_left + 55, Math.min(x_right - 135, var_x));
-    svg_parts.push('<text x="' + label_x.toFixed(1) + '" y="15" text-anchor="middle" font-family="Arial,sans-serif" font-size="11.5" font-weight="700" fill="#c53030">' + sai2_esc_html(data.cName) + '</text>');
+    svg_parts.push('<text x="' + label_x.toFixed(1) + '" y="14" text-anchor="middle" font-family="Arial,sans-serif" font-size="11.5" font-weight="700" fill="#c53030">' + sai2_esc_html(data.cName) + '</text>');
   }
 
   var orient_txt = x_of.flipped ? "5' \u2192 3' (\u2212 strand reversed)" : ('GRCh38 (' + data.strand + ' strand)');
-  svg_parts.push('<text x="' + x_right + '" y="15" text-anchor="end" font-family="Arial,sans-serif" font-size="11" fill="#666666">' + sai2_esc_html(orient_txt) + '</text>');
+  svg_parts.push('<text x="' + x_right + '" y="14" text-anchor="end" font-family="Arial,sans-serif" font-size="10.5" fill="#666666">' + sai2_esc_html(orient_txt) + '</text>');
 
   var EXON_H = 30;
   var EXT_RED = '#c53030';
@@ -2596,10 +2596,11 @@ function render_spliceai2_sashimi() {
     var base_col = is_alt ? '#2b6cb0' : '#718096';
     var track_title = is_alt ? 'Mutant (ALT)' : 'Wild-Type (REF)';
 
+    // place compact track title above the track area so arcs never collide with it
+    svg_parts.push('<text x="' + x_left + '" y="' + (y_top - 5) + '" font-family="Arial,sans-serif" font-size="10" font-weight="700" fill="' + base_col + '">' + track_title + '</text>');
     // structural baseline only (no 0.0-1.0 Y-axis on exon tracks)
     svg_parts.push('<line x1="' + x_left + '" y1="' + y_top + '" x2="' + x_left + '" y2="' + y_base + '" stroke="#cccccc" stroke-width="1" shape-rendering="crispEdges"/>');
     svg_parts.push('<line x1="' + x_left + '" y1="' + y_base + '" x2="' + x_right + '" y2="' + y_base + '" stroke="#bbbbbb" stroke-width="1" shape-rendering="crispEdges"/>');
-    svg_parts.push('<text x="' + (x_left + 8) + '" y="' + (y_top + 11) + '" font-family="Arial,sans-serif" font-size="11.5" font-weight="700" fill="' + base_col + '">' + track_title + '</text>');
 
     var exon_boxes = [];
     var ext_boxes = [];
@@ -2775,8 +2776,8 @@ function render_spliceai2_sashimi() {
       else {
         apex_y = Math.min(Math.min(y1, y2) - (14 + tier * 13), y_base - tier_heights[tier]);
       }
-      // prevent high tier-2 arcs from touching the track title
-      apex_y = Math.max(y_top + 16, apex_y);
+      // keep high tier-2 arcs strictly inside the track top
+      apex_y = Math.max(y_top + 4, apex_y);
       var cy = (apex_y - 0.125 * (y1 + y2)) / 0.75;
       var col = is_unm ? '#94a3b8' : (is_alt ? (jxn.col || base_col) : base_col);
 
@@ -2849,13 +2850,15 @@ function render_spliceai2_sashimi() {
     }
   }
 
-  draw_track(116, 88, true);
-  draw_track(216, 84, false);
+  draw_track(122, 88, true);
+  draw_track(227, 84, false);
 
   // 1D Sites (ALT) track: strict 0.0-1.0 Y-axis for real TSV 1D scores only
-  var s_base = 278;
+  var s_base = 292;
   var s_height = 42;
-  svg_parts.push('<line x1="' + x_left + '" y1="' + (s_base - s_height) + '" x2="' + x_left + '" y2="' + s_base + '" stroke="#333333" stroke-width="1" shape-rendering="crispEdges"/>');
+  var s_top = s_base - s_height;
+  var s_hdr_y = s_top - 6;
+  svg_parts.push('<line x1="' + x_left + '" y1="' + s_top + '" x2="' + x_left + '" y2="' + s_base + '" stroke="#333333" stroke-width="1" shape-rendering="crispEdges"/>');
   svg_parts.push('<line x1="' + x_left + '" y1="' + s_base + '" x2="' + x_right + '" y2="' + s_base + '" stroke="#bbbbbb" stroke-width="1" shape-rendering="crispEdges"/>');
   var ticks_1d = [0.0, 0.5, 1.0];
   for (var tk = 0; tk < ticks_1d.length; tk++) {
@@ -2863,10 +2866,11 @@ function render_spliceai2_sashimi() {
     svg_parts.push('<line x1="' + (x_left - 4) + '" y1="' + tick_y.toFixed(1) + '" x2="' + x_left + '" y2="' + tick_y.toFixed(1) + '" stroke="#333333" stroke-width="1"/>');
     svg_parts.push('<text x="' + (x_left - 7) + '" y="' + (tick_y + 3.5).toFixed(1) + '" text-anchor="end" font-family="Arial,sans-serif" font-size="10" fill="#444444">' + ticks_1d[tk].toFixed(1) + '</text>');
   }
-  svg_parts.push('<text x="' + (x_left + 8) + '" y="' + (s_base - s_height + 9) + '" font-family="Arial,sans-serif" font-size="11" font-weight="700" fill="#333333">1D Sites (ALT)</text>');
-  svg_parts.push('<line x1="' + (x_right - 196) + '" y1="' + (s_base - s_height + 5) + '" x2="' + (x_right - 184) + '" y2="' + (s_base - s_height + 5) + '" stroke="#15803d" stroke-width="2"/><text x="' + (x_right - 180) + '" y="' + (s_base - s_height + 9) + '" font-family="Arial,sans-serif" font-size="10.5" fill="#333333">Donor</text>');
-  svg_parts.push('<line x1="' + (x_right - 134) + '" y1="' + (s_base - s_height + 5) + '" x2="' + (x_right - 122) + '" y2="' + (s_base - s_height + 5) + '" stroke="#b91c1c" stroke-width="2"/><text x="' + (x_right - 118) + '" y="' + (s_base - s_height + 9) + '" font-family="Arial,sans-serif" font-size="10.5" fill="#333333">Acceptor</text>');
-  svg_parts.push('<line x1="' + (x_right - 56) + '" y1="' + (s_base - s_height + 5) + '" x2="' + (x_right - 44) + '" y2="' + (s_base - s_height + 5) + '" stroke="#555555" stroke-width="1.6" stroke-dasharray="2.5,2"/><text x="' + (x_right - 40) + '" y="' + (s_base - s_height + 9) + '" font-family="Arial,sans-serif" font-size="10.5" fill="#555555">WT</text>');
+  // place compact 1D track title and legend strictly above y=1.0 so vertical bars never cut through labels
+  svg_parts.push('<text x="' + x_left + '" y="' + s_hdr_y + '" font-family="Arial,sans-serif" font-size="10" font-weight="700" fill="#333333">1D Sites (ALT)</text>');
+  svg_parts.push('<line x1="' + (x_right - 188) + '" y1="' + (s_hdr_y - 3.5) + '" x2="' + (x_right - 176) + '" y2="' + (s_hdr_y - 3.5) + '" stroke="#15803d" stroke-width="2"/><text x="' + (x_right - 172) + '" y="' + s_hdr_y + '" font-family="Arial,sans-serif" font-size="9.5" fill="#333333">Donor</text>');
+  svg_parts.push('<line x1="' + (x_right - 128) + '" y1="' + (s_hdr_y - 3.5) + '" x2="' + (x_right - 116) + '" y2="' + (s_hdr_y - 3.5) + '" stroke="#b91c1c" stroke-width="2"/><text x="' + (x_right - 112) + '" y="' + s_hdr_y + '" font-family="Arial,sans-serif" font-size="9.5" fill="#333333">Acceptor</text>');
+  svg_parts.push('<line x1="' + (x_right - 54) + '" y1="' + (s_hdr_y - 3.5) + '" x2="' + (x_right - 42) + '" y2="' + (s_hdr_y - 3.5) + '" stroke="#555555" stroke-width="1.6" stroke-dasharray="2.5,2"/><text x="' + (x_right - 38) + '" y="' + s_hdr_y + '" font-family="Arial,sans-serif" font-size="9.5" fill="#555555">WT</text>');
 
   for (var si = 0; si < data.sites1D.length; si++) {
     var site = data.sites1D[si];
@@ -2894,7 +2898,7 @@ function render_spliceai2_sashimi() {
       + site.ref.toFixed(2) + ' to ' + site.alt.toFixed(2) + ' (\u0394 ' + (delta_val >= 0 ? '+' : '') + delta_val.toFixed(2) + ')'
     );
     svg_parts.push('<g class="sai2-arc-grp sai2-interactive" data-oids="' + oids_attr + '" data-tip="' + site_tip + '">');
-    svg_parts.push('<rect x="' + (sx - 6).toFixed(1) + '" y="' + (s_base - s_height) + '" width="12" height="' + (s_height + 4) + '" fill="transparent"/>');
+    svg_parts.push('<rect x="' + (sx - 6).toFixed(1) + '" y="' + s_top + '" width="12" height="' + (s_height + 4) + '" fill="transparent"/>');
     if (Math.abs(delta_val) >= 0.05) {
       var wt_x = site.alt >= 0.03 ? (sx - 2.5) : sx;
       var wt_y = s_base - site.ref * s_height;
@@ -2912,7 +2916,7 @@ function render_spliceai2_sashimi() {
   }
 
   // bottom RefSeq gene model track
-  var gene_y = 308;
+  var gene_y = 322;
   if (x_of.visExons.length) {
     var gene_xs = [];
     for (var gi = 0; gi < x_of.visExons.length; gi++) {
