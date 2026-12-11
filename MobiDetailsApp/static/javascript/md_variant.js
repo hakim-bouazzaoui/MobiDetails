@@ -2218,7 +2218,7 @@ function init_spliceai2_visual(data) {
     }
     var opt_all = document.createElement('option');
     opt_all.value = 'all';
-    opt_all.textContent = 'Display: All predicted events (' + data.outcomes.length + ')';
+    opt_all.textContent = 'All predicted events (' + data.outcomes.length + ')';
     outcome_select.appendChild(opt_all);
 
     for (var i = 0; i < data.outcomes.length; i++) {
@@ -2231,6 +2231,12 @@ function init_spliceai2_visual(data) {
     }
     outcome_select.addEventListener('change', function(ev) {
       sai2_state.filter_oid = ev.target.value;
+      if (sai2_state.filter_oid !== 'all') {
+        outcome_select.classList.add('sai2-select-active');
+      }
+      else {
+        outcome_select.classList.remove('sai2-select-active');
+      }
       apply_sai2_outcome_opacity();
       update_sai2_default_readout();
     });

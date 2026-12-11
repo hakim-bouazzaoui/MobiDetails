@@ -1792,7 +1792,7 @@ def test_parse_spliceai2_record_pseudo_exon_and_guards():
     })
     res_del_ext = md_utilities.parse_spliceai2_record(row_del_ext, 1100, 'GA', 'G', '+', vv_tx, 'NM_000002.1')
     assert "Cryptic 5'ss (Exon 1, +3 bp):" in res_del_ext['outcomes'][0]['feat']
-    assert '3n, frame-preserving' in res_del_ext['outcomes'][0]['desc']
+    assert res_del_ext['outcomes'][0]['phase'] == 'multiple of 3 bp, frame-preserving length; check PTC'
 
     # +/-32.7 kb window guard triggers even when a tiny 0.01 JG noise slot is present
     vv_wide = {
@@ -1839,11 +1839,15 @@ def test_parse_spliceai2_record_met_exon14_real_tsv():
     assert 'altScale' not in ex_by_num[13]
     assert 'altScale' not in ex_by_num[15]
     assert abs(ex_by_num[14]['altScale'] - round(0.67 / 0.87, 3)) < 1e-6
-    # Verify both cryptic 5'ss outcomes show distinct offsets and 'from ... to ...' formatting
+    # Verify both cryptic 5'ss outcomes show distinct offsets, explicit phase text, and 'from ... to ...' formatting
     feats = [o['feat'] for o in res['outcomes']]
     assert 'Exon 14 skipping:' in feats
     assert "Cryptic 5'ss (Exon 14, -79 bp):" in feats
     assert "Cryptic 5'ss (Exon 14, +129 bp):" in feats
+    skip_o = [o for o in res['outcomes'] if o['feat'] == 'Exon 14 skipping:'][0]
+    trunc_o = [o for o in res['outcomes'] if o['feat'] == "Cryptic 5'ss (Exon 14, -79 bp):"][0]
+    assert skip_o['phase'] == 'multiple of 3 bp, frame-preserving length'
+    assert trunc_o['phase'] == 'not a multiple of 3 bp, frameshift if coding'
     assert all('->' not in o['jSub'] for o in res['outcomes'] if o['jSub'])
     assert all('from ' in o['jSub'] for o in res['outcomes'] if o['jSub'])
     # Verify Exon 14 skipping (o1) binds only to Exon 13 donor (116771655) and Exon 15 acceptor (116774880)
