@@ -75,7 +75,19 @@ function createHarness(options) {
       removeAttribute: function(k) {
         delete this.attributes[k];
       },
-      addEventListener: function() {},
+      _listeners: {},
+      addEventListener: function(type, fn) {
+        if (!this._listeners[type]) {
+          this._listeners[type] = [];
+        }
+        this._listeners[type].push(fn);
+      },
+      dispatchEvent: function(ev) {
+        var list = this._listeners[ev.type] || [];
+        for (var i = 0; i < list.length; i++) {
+          list[i](ev);
+        }
+      },
       cloneNode: function() {
         var copy = makeEl(this.id + '_clone');
         copy.innerHTML = this.innerHTML;
@@ -668,4 +680,142 @@ runTest('download_spliceai2_svg exports 980x400 with watermark at y=393', functi
   assert.strictEqual(wm.textContent, 'MobiDetails - SpliceAI2 Visual');
 });
 
+// 11. Scale-aware auto/Reset viewport framing on MET:c.-15+3300A>G pseudo-exon & clean Arial 9.5px variant label
+runTest('init_spliceai2_visual & reset_spliceai2_zoom frame Exon 1..2 in both scales with clean Arial 9.5px variant label', function() {
+  var h = createHarness({ scale: 'compressed' });
+  var metPeData = {
+    chrom: 'chr7', pos: 116675800, ref: 'A', alt: 'G', strand: '+', cName: 'c.-15+3300A>G',
+    coreRegion: [116672196, 116700150],
+    autoRegion: [116670519, 116701827],
+    fullRegion: [116670519, 116710750],
+    exons: [
+      { num: 1, start: 116672196, end: 116672500, cds: false },
+      { num: 'PE', start: 116675700, end: 116675800, cds: false, pseudo: true, oid: 'o1', col: '#c53030', wt: 0.0, alt: 0.22 },
+      { num: 2, start: 116700000, end: 116700150, cds: true },
+      { num: 3, start: 116710000, end: 116710150, cds: true }
+    ],
+    outcomes: [
+      { id: 'o1', feat: 'Cryptic exon (Exon 1-Exon 2):', optLabel: 'Pseudo-exon Exon 1\u20132 (+101 bp, frameshift)', jDelta: '+0.22', sDelta: '+0.22', jSub: '(+0.09 / +0.22)', desc: 'chr7:116675700-116675800' }
+    ],
+    altJxns: [
+      { d: 116672501, a: 116675699, score: 0.09, ref: 0.0, delta: 0.09, oid: 'o1', col: '#c53030', tPref: 0.50, desc: 'Cryptic exon junction' },
+      { d: 116675801, a: 116699999, score: 0.22, ref: 0.0, delta: 0.22, oid: 'o1', col: '#c53030', tPref: 0.50, desc: 'Cryptic exon junction' },
+      { d: 116672501, a: 116699999, score: null, oid: '', unmeasured: true, desc: 'Annotated RefSeq junction' }
+    ],
+    refJxns: [],
+    sites1D: []
+  };
+
+  // Initial Compressed View
+  h.ctx.init_spliceai2_visual(metPeData);
+  assert.strictEqual(h.ctx.sai2_state.is_auto_view, true);
+  assert.ok(h.ctx.sai2_state.view_min < 116672196, 'Compressed init frames left edge of Exon 1');
+  assert.ok(h.ctx.sai2_state.view_max > 116700150, 'Compressed init frames right edge of Exon 2');
+  assert.ok(h.ctx.sai2_state.view_min > metPeData.autoRegion[0], 'Compressed init avoids wasteful outer genomic pad');
+  var svgComp = h.elements.sai2_svg.innerHTML;
+  assert.ok(svgComp.indexOf('>Exon 1</text>') !== -1, 'Compressed view shows Exon 1 label');
+  assert.ok(svgComp.indexOf('>Pseudo-exon</text>') !== -1, 'Compressed view shows Pseudo-exon label');
+  assert.ok(svgComp.indexOf('>Exon 2</text>') !== -1, 'Compressed view shows Exon 2 label');
+  assert.ok(h.elements.sai2_window_info.textContent.indexOf('Exons 1\u20132') === 0, 'Window info frames Exons 1-2');
+
+  // Variant SVG label typography & color check
+  var varLabelMatch = svgComp.match(/<text [^>]*>c\.-15\+3300A&gt;G<\/text>/);
+  assert.ok(varLabelMatch, 'Expected variant cName SVG label');
+  assert.ok(varLabelMatch[0].indexOf('font-family="Arial,sans-serif"') !== -1, 'Variant label uses Arial,sans-serif');
+  assert.ok(varLabelMatch[0].indexOf('font-size="9.5"') !== -1, 'Variant label uses font-size 9.5');
+  assert.ok(varLabelMatch[0].indexOf('fill="#991b1b"') !== -1, 'Variant label uses #991b1b');
+  assert.strictEqual(varLabelMatch[0].indexOf('font-weight="700"'), -1, 'Variant label must not be bold');
+
+  // Switching to True Genomic Scale while in auto view updates range to autoRegion
+  h.elements.sai2_scale_select.value = 'genomic';
+  h.elements.sai2_scale_select.dispatchEvent({ type: 'change' });
+  assert.strictEqual(h.ctx.sai2_state.view_min, metPeData.autoRegion[0]);
+  assert.strictEqual(h.ctx.sai2_state.view_max, metPeData.autoRegion[1]);
+  var svgGen = h.elements.sai2_svg.innerHTML;
+  assert.ok(svgGen.indexOf('>Exon 1</text>') !== -1, 'Genomic view shows Exon 1 label');
+  assert.ok(svgGen.indexOf('>Exon 2</text>') !== -1, 'Genomic view shows Exon 2 label');
+
+  // Manual zoom clears is_auto_view so scale changes preserve user zoom
+  h.ctx.zoom_spliceai2_base();
+  assert.strictEqual(h.ctx.sai2_state.is_auto_view, false);
+  var zMin = h.ctx.sai2_state.view_min;
+  var zMax = h.ctx.sai2_state.view_max;
+  h.elements.sai2_scale_select.value = 'compressed';
+  h.elements.sai2_scale_select.dispatchEvent({ type: 'change' });
+  assert.strictEqual(h.ctx.sai2_state.view_min, zMin);
+  assert.strictEqual(h.ctx.sai2_state.view_max, zMax);
+
+  // reset_spliceai2_zoom() restores is_auto_view and frames Exon 1..2 in both scales
+  h.ctx.reset_spliceai2_zoom();
+  assert.strictEqual(h.ctx.sai2_state.is_auto_view, true);
+  assert.ok(h.ctx.sai2_state.view_min < 116672196 && h.ctx.sai2_state.view_max > 116700150);
+  assert.ok(h.elements.sai2_svg.innerHTML.indexOf('>Exon 1</text>') !== -1);
+  assert.ok(h.elements.sai2_svg.innerHTML.indexOf('>Exon 2</text>') !== -1);
+
+  h.elements.sai2_scale_select.value = 'genomic';
+  h.ctx.reset_spliceai2_zoom();
+  assert.strictEqual(h.ctx.sai2_state.is_auto_view, true);
+  assert.strictEqual(h.ctx.sai2_state.view_min, metPeData.autoRegion[0]);
+  assert.strictEqual(h.ctx.sai2_state.view_max, metPeData.autoRegion[1]);
+  assert.ok(h.elements.sai2_svg.innerHTML.indexOf('>Exon 1</text>') !== -1);
+  assert.ok(h.elements.sai2_svg.innerHTML.indexOf('>Exon 2</text>') !== -1);
+});
+
+// 12. Merged comma-joined ext.oid = 'o1,o2' corner snapping for both o1 and o2
+runTest('resolve_corner_anchor snaps both o1 and o2 arcs to comma-joined ext.oid', function() {
+  var h = createHarness({ scale: 'genomic' });
+  // Exon 2 has two nearby extensions:
+  //   - wider o3 (16 bp, 984..999, score 0.90 -> higher top edge y = 95.0)
+  //   - merged o1,o2 (15 bp, 985..999, score 0.30 -> lower top edge y = 113.0)
+  // Both o1 and o2 terminate at g=984 (within 1 bp of both 984 and 985) and MUST snap to o1,o2 at y=113.00,
+  // whereas o3 MUST snap to its own box at y=95.00.
+  var extData = {
+    chrom: 'chr7', pos: 983, ref: 'T', alt: 'A', strand: '+', cName: 'c.-14-17T>A',
+    coreRegion: [100, 1150],
+    autoRegion: [50, 1200],
+    fullRegion: [50, 1200],
+    exons: [
+      { num: 1, start: 100, end: 200, cds: false },
+      {
+        num: 2, start: 1000, end: 1150, cds: true,
+        exts: [
+          { start: 984, end: 999, oid: 'o3', bp: 16, score: 0.90 },
+          { start: 985, end: 999, oid: 'o1,o2', bp: 15, score: 0.30 }
+        ]
+      }
+    ],
+    outcomes: [
+      { id: 'o1', feat: "Cryptic 3'ss (Exon 2, +15 bp):", jDelta: '+0.65', sDelta: '+0.60', jSub: '(from 0.01 to 0.66)', desc: 'o1' },
+      { id: 'o2', feat: "Dual cryptic 5'ss/3'ss (Exon 1->Exon 2):", jDelta: '+0.22', sDelta: '+0.60', jSub: '(from 0.00 to 0.22)', desc: 'o2' },
+      { id: 'o3', feat: "Cryptic 3'ss (Exon 2, +16 bp):", jDelta: '+0.15', sDelta: '-', jSub: '(from 0.00 to 0.15)', desc: 'o3' }
+    ],
+    altJxns: [
+      { d: 201, a: 984, score: 0.66, ref: 0.01, delta: 0.65, oid: 'o1', col: '#c53030', tPref: 0.36, desc: "Cryptic 3'ss" },
+      { d: 221, a: 984, score: 0.22, ref: 0.00, delta: 0.22, oid: 'o2', col: '#0f766e', tPref: 0.50, desc: "Dual cryptic" },
+      { d: 201, a: 983, score: 0.90, ref: 0.00, delta: 0.90, oid: 'o3', col: '#0f766e', tPref: 0.50, desc: "Alt +16 bp" }
+    ],
+    refJxns: [],
+    sites1D: []
+  };
+  h.ctx.init_spliceai2_visual(extData);
+  var svg = h.elements.sai2_svg.innerHTML;
+
+  function getArcGroupEndY(oid) {
+    var re = new RegExp('<g class="sai2-arc-grp sai2-interactive" data-oids="' + oid + '"[^>]*><path d="M [^"]*,([0-9.-]+) C [^"]* [0-9.-]+,([0-9.-]+)"');
+    var m = svg.match(re);
+    assert.ok(m, 'Expected arc SVG path for ' + oid);
+    return parseFloat(m[2]);
+  }
+
+  // y_base for Mutant (ALT) track is 122; EXON_H = 30:
+  // o1,o2 box: ext_h = 0.30 * 30 = 9 -> yTop = 122 - 9 = 113.00
+  // o3 box: ext_h = 0.90 * 30 = 27 -> yTop = 122 - 27 = 95.00
+  assert.strictEqual(getArcGroupEndY('o1'), 113.0, 'o1 snaps to merged o1,o2 extension box top');
+  assert.strictEqual(getArcGroupEndY('o2'), 113.0, 'o2 snaps to merged o1,o2 extension box top');
+  assert.strictEqual(getArcGroupEndY('o3'), 95.0, 'o3 snaps to its own extension box top');
+  assert.ok(svg.indexOf('data-oids="o1,o2"') !== -1, 'Merged extension box exposes comma-joined data-oids');
+});
+
 console.log('All ' + passed + ' SpliceAI2 A/C/G/T Node.js tests passed!');
+
+

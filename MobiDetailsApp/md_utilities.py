@@ -3621,7 +3621,7 @@ def _find_spliceai2_exon_site(g_pos, tx_exons, strand, tx_start, tx_end, site_ty
     # map a genomic donor/acceptor coordinate to a RefSeq exon boundary using STAR 1-based closed intron anchors
     # '+' strand: canonical donor c5 = exon_end + 1, acceptor c3 = exon_start - 1
     # '-' strand: canonical donor c5 = exon_start - 1, acceptor c3 = exon_end + 1
-    # returns (exon_index, shift_bp): 0 = canonical, >0 = exon extension, <0 = exon truncation (within +/-300 bp)
+    # returns (exon_index, shift_bp): 0 = canonical, >0 = exon extension (<=300 bp), <0 = exon truncation
     anchor_key = 'c5'
     if site_type != 'don':
         anchor_key = 'c3'
@@ -3632,46 +3632,48 @@ def _find_spliceai2_exon_site(g_pos, tx_exons, strand, tx_start, tx_end, site_ty
         if exon[anchor_key] is not None and exon[anchor_key] == g_pos:
             return idx, 0
 
-    # otherwise search for the closest canonical boundary within +/-300 bp
+    # search for the closest valid in-bounds exon boundary (300 bp cap for intronic extensions only)
     best_idx = -1
-    best_abs_dist = 301
+    best_abs_dist = None
+    best_shift = None
     for idx, exon in enumerate(tx_exons):
         if exon[anchor_key] is None:
             continue
-        abs_dist = abs(g_pos - exon[anchor_key])
-        if abs_dist < best_abs_dist:
+        if site_type == 'don':
+            if strand == '+':
+                shift = g_pos - exon['c5']
+                opp_bound = exon['c3'] if exon['c3'] is not None else tx_start
+                next_acc = tx_exons[idx + 1]['c3'] if idx + 1 < exon_count else None
+                in_bounds = g_pos > opp_bound and (next_acc is None or g_pos < next_acc)
+            else:
+                shift = exon['c5'] - g_pos
+                opp_bound = exon['c3'] if exon['c3'] is not None else tx_end
+                next_acc = tx_exons[idx + 1]['c3'] if idx + 1 < exon_count else None
+                in_bounds = g_pos < opp_bound and (next_acc is None or g_pos > next_acc)
+        else:
+            if strand == '+':
+                shift = exon['c3'] - g_pos
+                prev_don = tx_exons[idx - 1]['c5'] if idx > 0 else None
+                opp_bound = exon['c5'] if exon['c5'] is not None else tx_end
+                in_bounds = (prev_don is None or g_pos > prev_don) and g_pos < opp_bound
+            else:
+                shift = g_pos - exon['c3']
+                prev_don = tx_exons[idx - 1]['c5'] if idx > 0 else None
+                opp_bound = exon['c5'] if exon['c5'] is not None else tx_start
+                in_bounds = (prev_don is None or g_pos < prev_don) and g_pos > opp_bound
+        if not in_bounds:
+            continue
+        abs_dist = abs(shift)
+        if shift > 0 and abs_dist > 300:
+            continue
+        if best_abs_dist is None or abs_dist < best_abs_dist:
             best_abs_dist = abs_dist
             best_idx = idx
+            best_shift = shift
+
     if best_idx == -1:
         return -1, None
-
-    exon = tx_exons[best_idx]
-    if site_type == 'don':
-        if strand == '+':
-            shift = g_pos - exon['c5']
-            opp_bound = exon['c3'] if exon['c3'] is not None else tx_start
-            next_acc = tx_exons[best_idx + 1]['c3'] if best_idx + 1 < exon_count else None
-            in_bounds = g_pos > opp_bound and (next_acc is None or g_pos < next_acc)
-        else:
-            shift = exon['c5'] - g_pos
-            opp_bound = exon['c3'] if exon['c3'] is not None else tx_end
-            next_acc = tx_exons[best_idx + 1]['c3'] if best_idx + 1 < exon_count else None
-            in_bounds = g_pos < opp_bound and (next_acc is None or g_pos > next_acc)
-    else:
-        if strand == '+':
-            shift = exon['c3'] - g_pos
-            prev_don = tx_exons[best_idx - 1]['c5'] if best_idx > 0 else None
-            opp_bound = exon['c5'] if exon['c5'] is not None else tx_end
-            in_bounds = (prev_don is None or g_pos > prev_don) and g_pos < opp_bound
-        else:
-            shift = g_pos - exon['c3']
-            prev_don = tx_exons[best_idx - 1]['c5'] if best_idx > 0 else None
-            opp_bound = exon['c5'] if exon['c5'] is not None else tx_start
-            in_bounds = (prev_don is None or g_pos < prev_don) and g_pos > opp_bound
-
-    if in_bounds:
-        return best_idx, shift
-    return -1, None
+    return best_idx, best_shift
 
 
 def _vcf_indel_seg_adj(pos_int, ref_seq, alt_seq, seg_lo, seg_hi):
@@ -3691,8 +3693,8 @@ def _vcf_indel_seg_adj(pos_int, ref_seq, alt_seq, seg_lo, seg_hi):
         trimmed_alt = trimmed_alt[:-1]
 
     if not trimmed_ref and trimmed_alt:
-        # pure insertion between mut_start - 1 and mut_start
-        if seg_lo < mut_start <= seg_hi:
+        # pure insertion between mut_start - 1 and mut_start (inclusive of seg_lo boundary)
+        if seg_lo <= mut_start <= seg_hi:
             return len(trimmed_alt)
         return 0
     if trimmed_ref and not trimmed_alt:
@@ -3794,21 +3796,66 @@ def parse_spliceai2_record(record, pos, ref, alt, strand, vv_tx_info, transcript
         return 'frameshift'
 
     def match_1d_site(typed_targets, expected_sign):
-        # match exact (0 bp), typed (don/acc), same-polarity 1D site >= 0.05 (avoids micro-noise like -0.02 DL)
-        best_site = None
-        for site in active_1d:
-            if site['sign'] != expected_sign or site['delta'] < 0.05:
-                continue
-            for target_pos, target_type in typed_targets:
+        # match exact (0 bp), typed (don/acc), same-polarity 1D sites >= 0.05 per distinct target endpoint
+        best_by_target = {}
+        for target_pos, target_type in typed_targets:
+            t_key = (target_pos, target_type)
+            for site in active_1d:
+                if site['sign'] != expected_sign or site['delta'] < 0.05:
+                    continue
                 if site['gPos'] == target_pos and site['type'] == target_type:
-                    if best_site is None or site['delta'] > best_site['delta']:
-                        best_site = site
-                    break
-        if best_site is None:
+                    prev = best_by_target.get(t_key)
+                    if prev is None or (site['delta'], -site['k'], -abs(site['dist'])) > (
+                        prev['delta'], -prev['k'], -abs(prev['dist'])
+                    ):
+                        best_by_target[t_key] = site
+        if not best_by_target:
             return '-', None, ''
+        matched = sorted(
+            best_by_target.values(),
+            key=lambda s: (-s['delta'], s['k'], abs(s['dist']))
+        )
+        best_site = matched[0]
         site_color = get_splice_predictor_color('spliceai2', best_site['delta'])
-        site_sub = '({0}, {1})'.format(best_site['short'], _sai2_signed_int(best_site['dist']))
+        if len(matched) == 1:
+            site_sub = '({0}, {1})'.format(best_site['short'], _sai2_signed_int(best_site['dist']))
+        else:
+            sec = matched[1]
+            site_sub = '({0}, {1}; {2} {3}, {4})'.format(
+                best_site['short'], _sai2_signed_int(best_site['dist']),
+                sec['short'], sec['sTxt'], _sai2_signed_int(sec['dist'])
+            )
         return best_site['sTxt'], site_color, site_sub
+
+    def add_exon_ext(exon, ext_start, ext_end, outcome_id, bp_val, score_val):
+        if bp_val <= 0 or ext_end < ext_start:
+            return
+        for existing in exon['exts']:
+            if existing['start'] == ext_start and existing['end'] == ext_end:
+                existing['score'] = max(existing['score'], score_val)
+                if outcome_id not in existing['oids']:
+                    existing['oids'].append(outcome_id)
+                    existing['oid'] = ','.join(existing['oids'])
+                return
+        exon['exts'].append({
+            'start': ext_start, 'end': ext_end,
+            'oid': outcome_id, 'oids': [outcome_id],
+            'bp': bp_val, 'score': score_val
+        })
+
+    def add_exon_trunc(exon, trunc_start, trunc_end, outcome_id, bp_val):
+        if trunc_end < trunc_start:
+            return
+        for existing in exon['truncs']:
+            if existing['start'] == trunc_start and existing['end'] == trunc_end:
+                if outcome_id not in existing['oids']:
+                    existing['oids'].append(outcome_id)
+                    existing['oid'] = ','.join(existing['oids'])
+                return
+        exon['truncs'].append({
+            'start': trunc_start, 'end': trunc_end,
+            'oid': outcome_id, 'oids': [outcome_id], 'bp': bp_val
+        })
 
     outcomes = []
     alt_jxns = []
@@ -3818,14 +3865,11 @@ def parse_spliceai2_record(record, pos, ref, alt, strand, vv_tx_info, transcript
     out_counter = 0
     loss_counter = 0
     rule4_1d_bind = None
-    has_strong_loss = False
-    for jl in jxn_losses:
-        if jl['delta'] >= 0.05:
-            has_strong_loss = True
-            break
+    loss_key_map = {}
 
     # Guard 0: variant lies completely outside the displayed RefSeq transcript span
-    if var_outside_tx and (summary > 0.0 or jxn_gains or jxn_losses):
+    is_oob_guard = bool(var_outside_tx and (summary > 0.0 or jxn_gains or jxn_losses))
+    if is_oob_guard:
         max_jxn = 0.0
         for jxn in jxn_gains + jxn_losses:
             if jxn['delta'] > max_jxn:
@@ -3929,24 +3973,118 @@ def parse_spliceai2_record(record, pos, ref, alt, strand, vv_tx_info, transcript
                                     'oid': outcome_id, 'tPref': 0.50, 'desc': 'WT Cryptic exon junction'
                                 })
 
+        # track Rule 1 pseudo-exon splice anchors and order-independent primary NM_curr endpoints
+        pe_donors = set()
+        pe_acceptors = set()
+        for pe in pseudo_exons:
+            if strand == '+':
+                pe_donors.add(pe['end'] + 1)
+                pe_acceptors.add(pe['start'] - 1)
+            else:
+                pe_donors.add(pe['start'] - 1)
+                pe_acceptors.add(pe['end'] + 1)
+
+        covered_nm_donors = set()
+        covered_nm_acceptors = set()
+        for u_idx in used_gain_idx:
+            covered_nm_donors.add(jxn_gains[u_idx]['dPos'])
+            covered_nm_acceptors.add(jxn_gains[u_idx]['aPos'])
+
+        for idx, jg in enumerate(jxn_gains):
+            if idx in used_gain_idx:
+                continue
+            if jg['delta'] < 0.05:
+                continue
+            if jg['k'] > 0 and jg['delta'] < 0.10:
+                continue
+            intra_ins_pre = is_intra_insertion(jg['dDist'], jg['ref']) or is_intra_insertion(jg['aDist'], jg['ref'])
+            d_oob_pre = exon_count > 0 and (jg['dPos'] < tx_start or jg['dPos'] > tx_end)
+            a_oob_pre = exon_count > 0 and (jg['aPos'] < tx_start or jg['aPos'] > tx_end)
+            if d_oob_pre or a_oob_pre or intra_ins_pre:
+                continue
+            d_idx_pre, _ = _find_spliceai2_exon_site(
+                jg['dPos'], tx_exons, strand, tx_start, tx_end, 'don'
+            )
+            a_idx_pre, _ = _find_spliceai2_exon_site(
+                jg['aPos'], tx_exons, strand, tx_start, tx_end, 'acc'
+            )
+            if d_idx_pre != -1 and a_idx_pre != -1:
+                covered_nm_donors.add(jg['dPos'])
+                covered_nm_acceptors.add(jg['aPos'])
+
         # ------------------------------------------------------------------
         # Rule 2: remaining gained junctions (JG) in strict priority order:
         #   2a) out-of-bounds / boundary-crossing junctions
         #   2b) intra-insertion gains (ref == 0.0 at collapsed anchor dist)
         #   2c) single-exon genes (de novo intron creation)
         #   2d) canonical reinforcement (adjacent exons, shift == 0)
-        #   2e) exon(s) skipping (acceptor_idx > donor_idx + 1)
-        #   2f) cryptic / alternative 3'ss or 5'ss (|shift| <= 300 bp)
-        #   2g) dual cryptic 5'ss/3'ss or unannotated novel splice sites
-        # filter: keep rank 1 (unless <0.05 noise next to a strong loss) or any delta >= 0.10
+        #   2e) exitron (intra-exonic splicing within a single exon)
+        #   2f) exon(s) skipping (acceptor_idx > donor_idx + 1)
+        #   2g) cryptic / alternative 3'ss or 5'ss
+        #   2h) dual cryptic 5'ss/3'ss, PE-anchored, semi-anchored, or unannotated novel splice sites
+        # filter: ignore <0.05 micro-noise, secondary ranks <0.10, and 4-lock partner echoes
         # ------------------------------------------------------------------
         for idx, jg in enumerate(jxn_gains):
             if idx in used_gain_idx:
                 continue
-            if jg['delta'] < 0.05 and (has_strong_loss or summary >= 0.05):
+            if jg['delta'] < 0.05:
                 continue
             if jg['k'] > 0 and jg['delta'] < 0.10:
                 continue
+
+            donor_idx, donor_shift = _find_spliceai2_exon_site(
+                jg['dPos'], tx_exons, strand, tx_start, tx_end, 'don'
+            )
+            acceptor_idx, acceptor_shift = _find_spliceai2_exon_site(
+                jg['aPos'], tx_exons, strand, tx_start, tx_end, 'acc'
+            )
+            intra_ins = is_intra_insertion(jg['dDist'], jg['ref']) or is_intra_insertion(jg['aDist'], jg['ref'])
+            donor_outside = exon_count > 0 and (jg['dPos'] < tx_start or jg['dPos'] > tx_end)
+            acceptor_outside = exon_count > 0 and (jg['aPos'] < tx_start or jg['aPos'] > tx_end)
+            d_is_pe = jg['dPos'] in pe_donors
+            a_is_pe = jg['aPos'] in pe_acceptors
+
+            # 4-lock filter for redundant pre-existing non-RefSeq partner echoes
+            if not donor_outside and not acceptor_outside and not intra_ins:
+                u_pos = None
+                u_type = None
+                s_covered = False
+                s_canon = None
+                if donor_idx == -1 and not d_is_pe and acceptor_idx != -1:
+                    u_pos = jg['dPos']
+                    u_type = 'don'
+                    s_covered = jg['aPos'] in covered_nm_acceptors
+                    s_canon = tx_exons[acceptor_idx]['c3']
+                elif acceptor_idx == -1 and not a_is_pe and donor_idx != -1:
+                    u_pos = jg['aPos']
+                    u_type = 'acc'
+                    s_covered = jg['dPos'] in covered_nm_donors
+                    s_canon = tx_exons[donor_idx]['c5']
+                if u_pos is not None and s_covered:
+                    has_1d_gain_at_u = any(
+                        s['sign'] > 0 and s['delta'] >= 0.05 and s['type'] == u_type and s['gPos'] == u_pos
+                        for s in active_1d
+                    )
+                    if not has_1d_gain_at_u:
+                        had_wt_pair_loss = s_canon is not None and any(
+                            (
+                                (u_type == 'don' and jl['dPos'] == u_pos and jl['aPos'] == s_canon) or
+                                (u_type == 'acc' and jl['aPos'] == u_pos and jl['dPos'] == s_canon)
+                            ) and jl['ref'] >= 0.05
+                            for jl in jxn_losses
+                        )
+                        had_wt_1d_site = any(
+                            s['sign'] < 0 and s['ref'] >= 0.20 and s['type'] == u_type and s['gPos'] == u_pos
+                            for s in active_1d
+                        )
+                        if had_wt_pair_loss or had_wt_1d_site:
+                            continue
+
+            is_exitron = (
+                not donor_outside and not acceptor_outside and not intra_ins
+                and donor_idx != -1 and acceptor_idx == donor_idx
+                and ((strand == '+' and jg['dPos'] < jg['aPos']) or (strand == '-' and jg['dPos'] > jg['aPos']))
+            )
 
             out_counter += 1
             outcome_id = 'o{0}'.format(out_counter)
@@ -3955,61 +4093,57 @@ def parse_spliceai2_record(record, pos, ref, alt, strand, vv_tx_info, transcript
             else:
                 arc_color = '#0f766e'
 
-            donor_idx, donor_shift = _find_spliceai2_exon_site(
-                jg['dPos'], tx_exons, strand, tx_start, tx_end, 'don'
-            )
-            acceptor_idx, acceptor_shift = _find_spliceai2_exon_site(
-                jg['aPos'], tx_exons, strand, tx_start, tx_end, 'acc'
-            )
             site_delta, site_color, site_sub = match_1d_site(
                 [(jg['dPos'], 'don'), (jg['aPos'], 'acc')], 1
             )
-            intra_ins = is_intra_insertion(jg['dDist'], jg['ref']) or is_intra_insertion(jg['aDist'], jg['ref'])
-            donor_outside = exon_count > 0 and (jg['dPos'] < tx_start or jg['dPos'] > tx_end)
-            acceptor_outside = exon_count > 0 and (jg['aPos'] < tx_start or jg['aPos'] > tx_end)
 
             # record exon extensions, truncations, and rescuing gains for valid in-bounds junctions
             donor_ext_adj = 0
             acceptor_ext_adj = 0
             if not donor_outside and not acceptor_outside and not intra_ins:
-                if acceptor_idx != -1:
-                    if jg['alt'] > tx_exons[acceptor_idx]['maxInGain']:
-                        tx_exons[acceptor_idx]['maxInGain'] = jg['alt']
-                if donor_idx != -1:
-                    if jg['alt'] > tx_exons[donor_idx]['maxOutGain']:
-                        tx_exons[donor_idx]['maxOutGain'] = jg['alt']
-                if donor_idx != -1 and donor_shift:
-                    exon = tx_exons[donor_idx]
-                    if donor_shift > 0:
-                        ext_start = (exon['end'] + 1) if strand == '+' else (jg['dPos'] + 1)
-                        ext_end = (jg['dPos'] - 1) if strand == '+' else (exon['start'] - 1)
-                        donor_ext_adj = _vcf_indel_seg_adj(pos_int, ref_seq, alt_seq, ext_start, ext_end)
-                        exon['exts'].append({
-                            'start': ext_start, 'end': ext_end, 'oid': outcome_id,
-                            'bp': donor_shift + donor_ext_adj, 'score': jg['alt']
-                        })
-                    else:
-                        trunc_start = jg['dPos'] if strand == '+' else exon['start']
-                        trunc_end = exon['end'] if strand == '+' else jg['dPos']
-                        exon['truncs'].append({
-                            'start': trunc_start, 'end': trunc_end, 'oid': outcome_id, 'bp': donor_shift
-                        })
-                if acceptor_idx != -1 and acceptor_shift:
-                    exon = tx_exons[acceptor_idx]
-                    if acceptor_shift > 0:
-                        ext_start = (jg['aPos'] + 1) if strand == '+' else (exon['end'] + 1)
-                        ext_end = (exon['start'] - 1) if strand == '+' else (jg['aPos'] - 1)
-                        acceptor_ext_adj = _vcf_indel_seg_adj(pos_int, ref_seq, alt_seq, ext_start, ext_end)
-                        exon['exts'].append({
-                            'start': ext_start, 'end': ext_end, 'oid': outcome_id,
-                            'bp': acceptor_shift + acceptor_ext_adj, 'score': jg['alt']
-                        })
-                    else:
-                        trunc_start = exon['start'] if strand == '+' else jg['aPos']
-                        trunc_end = jg['aPos'] if strand == '+' else exon['end']
-                        exon['truncs'].append({
-                            'start': trunc_start, 'end': trunc_end, 'oid': outcome_id, 'bp': acceptor_shift
-                        })
+                if is_exitron:
+                    add_exon_trunc(
+                        tx_exons[donor_idx],
+                        min(jg['dPos'], jg['aPos']),
+                        max(jg['dPos'], jg['aPos']),
+                        outcome_id,
+                        -(abs(jg['aPos'] - jg['dPos']) + 1)
+                    )
+                else:
+                    if acceptor_idx != -1:
+                        if jg['alt'] > tx_exons[acceptor_idx]['maxInGain']:
+                            tx_exons[acceptor_idx]['maxInGain'] = jg['alt']
+                    if donor_idx != -1:
+                        if jg['alt'] > tx_exons[donor_idx]['maxOutGain']:
+                            tx_exons[donor_idx]['maxOutGain'] = jg['alt']
+                    if donor_idx != -1 and donor_shift:
+                        exon = tx_exons[donor_idx]
+                        if donor_shift > 0:
+                            ext_start = (exon['end'] + 1) if strand == '+' else (jg['dPos'] + 1)
+                            ext_end = (jg['dPos'] - 1) if strand == '+' else (exon['start'] - 1)
+                            donor_ext_adj = _vcf_indel_seg_adj(pos_int, ref_seq, alt_seq, ext_start, ext_end)
+                            add_exon_ext(
+                                exon, ext_start, ext_end, outcome_id,
+                                donor_shift + donor_ext_adj, jg['alt']
+                            )
+                        else:
+                            trunc_start = jg['dPos'] if strand == '+' else exon['start']
+                            trunc_end = exon['end'] if strand == '+' else jg['dPos']
+                            add_exon_trunc(exon, trunc_start, trunc_end, outcome_id, donor_shift)
+                    if acceptor_idx != -1 and acceptor_shift:
+                        exon = tx_exons[acceptor_idx]
+                        if acceptor_shift > 0:
+                            ext_start = (jg['aPos'] + 1) if strand == '+' else (exon['end'] + 1)
+                            ext_end = (exon['start'] - 1) if strand == '+' else (jg['aPos'] - 1)
+                            acceptor_ext_adj = _vcf_indel_seg_adj(pos_int, ref_seq, alt_seq, ext_start, ext_end)
+                            add_exon_ext(
+                                exon, ext_start, ext_end, outcome_id,
+                                acceptor_shift + acceptor_ext_adj, jg['alt']
+                            )
+                        else:
+                            trunc_start = exon['start'] if strand == '+' else jg['aPos']
+                            trunc_end = jg['aPos'] if strand == '+' else exon['end']
+                            add_exon_trunc(exon, trunc_start, trunc_end, outcome_id, acceptor_shift)
 
             phase_tag = ''
             opt_label = ''
@@ -4054,6 +4188,22 @@ def parse_spliceai2_record(record, pos, ref, alt, strand, vv_tx_info, transcript
                     )
                 else:
                     desc = '{0}:{1}->{2}, 0 bp canonical junction reinforcement'.format(chrom, jg['dPos'], jg['aPos'])
+            elif is_exitron:
+                ex_num = tx_exons[donor_idx]['num']
+                excised_bp = abs(jg['aPos'] - jg['dPos']) + 1
+                adj = _vcf_indel_seg_adj(
+                    pos_int, ref_seq, alt_seq,
+                    min(jg['dPos'], jg['aPos']), max(jg['dPos'], jg['aPos'])
+                )
+                net_bp = -max(1, excised_bp + adj)
+                feat = 'Internal exon deletion (Exon {0}):'.format(ex_num)
+                opt_label = 'Exon {0} internal deletion ({1} bp, {2})'.format(
+                    ex_num, _sai2_signed_int(net_bp), get_short_phase(net_bp)
+                )
+                desc = '{0}:{1}->{2}, {3} bp intra-exonic splicing within Exon {4}'.format(
+                    chrom, jg['dPos'], jg['aPos'], _sai2_signed_int(net_bp), ex_num
+                )
+                phase_tag = get_phase_tag(net_bp, False)
             elif donor_idx != -1 and acceptor_idx != -1 and acceptor_idx > donor_idx + 1:
                 skipped_exons = tx_exons[donor_idx + 1:acceptor_idx]
                 del_bp = 0
@@ -4101,40 +4251,56 @@ def parse_spliceai2_record(record, pos, ref, alt, strand, vv_tx_info, transcript
             elif donor_idx != -1 and donor_shift == 0 and acceptor_idx == donor_idx + 1 and acceptor_shift:
                 ex_num = tx_exons[acceptor_idx]['num']
                 shift_bp = acceptor_shift + acceptor_ext_adj
-                if shift_bp > 0:
-                    kind_txt = '+{0} bp exon extension'.format(shift_bp)
-                    kind_short = 'extension'
-                else:
-                    kind_txt = '{0} bp exon truncation'.format(shift_bp)
-                    kind_short = 'truncation'
                 site_prefix = 'Alternative' if jg['ref'] >= 0.10 else 'Cryptic'
                 site_short = 'alt.' if jg['ref'] >= 0.10 else 'cryptic'
                 feat = '{0} 3\'ss (Exon {1}, {2} bp):'.format(site_prefix, ex_num, _sai2_signed_int(shift_bp))
-                opt_label = "Exon {0} {1} ({2} bp, {3} 3'ss, {4})".format(
-                    ex_num, kind_short, _sai2_signed_int(shift_bp), site_short, get_short_phase(shift_bp)
-                )
-                desc = '{0}:{1}->{2}, {3} at Exon {4} 3\'ss'.format(
-                    chrom, jg['dPos'], jg['aPos'], kind_txt, ex_num
-                )
+                if shift_bp == 0:
+                    opt_label = "Exon {0} 3'ss (0 bp net, {1}, {2})".format(
+                        ex_num, site_short, get_short_phase(shift_bp)
+                    )
+                    desc = '{0}:{1}->{2}, 0 bp net exon length change (extension offset by deletion) at Exon {3} 3\'ss'.format(
+                        chrom, jg['dPos'], jg['aPos'], ex_num
+                    )
+                else:
+                    if shift_bp > 0:
+                        kind_txt = '+{0} bp exon extension'.format(shift_bp)
+                        kind_short = 'extension'
+                    else:
+                        kind_txt = '{0} bp exon truncation'.format(shift_bp)
+                        kind_short = 'truncation'
+                    opt_label = "Exon {0} {1} ({2} bp, {3} 3'ss, {4})".format(
+                        ex_num, kind_short, _sai2_signed_int(shift_bp), site_short, get_short_phase(shift_bp)
+                    )
+                    desc = '{0}:{1}->{2}, {3} at Exon {4} 3\'ss'.format(
+                        chrom, jg['dPos'], jg['aPos'], kind_txt, ex_num
+                    )
                 phase_tag = get_phase_tag(shift_bp, shift_bp > 0)
             elif acceptor_idx != -1 and acceptor_shift == 0 and donor_idx != -1 and acceptor_idx == donor_idx + 1 and donor_shift:
                 ex_num = tx_exons[donor_idx]['num']
                 shift_bp = donor_shift + donor_ext_adj
-                if shift_bp > 0:
-                    kind_txt = '+{0} bp exon extension'.format(shift_bp)
-                    kind_short = 'extension'
-                else:
-                    kind_txt = '{0} bp exon truncation'.format(shift_bp)
-                    kind_short = 'truncation'
                 site_prefix = 'Alternative' if jg['ref'] >= 0.10 else 'Cryptic'
                 site_short = 'alt.' if jg['ref'] >= 0.10 else 'cryptic'
                 feat = '{0} 5\'ss (Exon {1}, {2} bp):'.format(site_prefix, ex_num, _sai2_signed_int(shift_bp))
-                opt_label = "Exon {0} {1} ({2} bp, {3} 5'ss, {4})".format(
-                    ex_num, kind_short, _sai2_signed_int(shift_bp), site_short, get_short_phase(shift_bp)
-                )
-                desc = '{0}:{1}->{2}, {3} at Exon {4} 5\'ss'.format(
-                    chrom, jg['dPos'], jg['aPos'], kind_txt, ex_num
-                )
+                if shift_bp == 0:
+                    opt_label = "Exon {0} 5'ss (0 bp net, {1}, {2})".format(
+                        ex_num, site_short, get_short_phase(shift_bp)
+                    )
+                    desc = '{0}:{1}->{2}, 0 bp net exon length change (extension offset by deletion) at Exon {3} 5\'ss'.format(
+                        chrom, jg['dPos'], jg['aPos'], ex_num
+                    )
+                else:
+                    if shift_bp > 0:
+                        kind_txt = '+{0} bp exon extension'.format(shift_bp)
+                        kind_short = 'extension'
+                    else:
+                        kind_txt = '{0} bp exon truncation'.format(shift_bp)
+                        kind_short = 'truncation'
+                    opt_label = "Exon {0} {1} ({2} bp, {3} 5'ss, {4})".format(
+                        ex_num, kind_short, _sai2_signed_int(shift_bp), site_short, get_short_phase(shift_bp)
+                    )
+                    desc = '{0}:{1}->{2}, {3} at Exon {4} 5\'ss'.format(
+                        chrom, jg['dPos'], jg['aPos'], kind_txt, ex_num
+                    )
                 phase_tag = get_phase_tag(shift_bp, shift_bp > 0)
             elif donor_idx != -1 and acceptor_idx == donor_idx + 1 and donor_shift and acceptor_shift:
                 donor_net = donor_shift + donor_ext_adj
@@ -4152,14 +4318,52 @@ def parse_spliceai2_record(record, pos, ref, alt, strand, vv_tx_info, transcript
                     _sai2_signed_int(acceptor_net), tx_exons[acceptor_idx]['num'], _sai2_signed_int(net_bp)
                 )
                 phase_tag = get_phase_tag(net_bp, net_bp > 0)
-            elif donor_idx != -1 and donor_shift == 0 and acceptor_idx == -1:
+            elif d_is_pe and acceptor_idx == -1:
+                feat = "Novel 3'ss from Cryptic exon ({0}->{1}):".format(
+                    _sai2_signed_int(jg['dDist']), _sai2_signed_int(jg['aDist'])
+                )
+                desc = '{0}:{1}->{2} (Cryptic exon 5\'ss to unannotated intronic 3\'ss)'.format(
+                    chrom, jg['dPos'], jg['aPos']
+                )
+            elif a_is_pe and donor_idx == -1:
+                feat = "Novel 5'ss to Cryptic exon ({0}->{1}):".format(
+                    _sai2_signed_int(jg['dDist']), _sai2_signed_int(jg['aDist'])
+                )
+                desc = '{0}:{1}->{2} (unannotated intronic 5\'ss to Cryptic exon 3\'ss)'.format(
+                    chrom, jg['dPos'], jg['aPos']
+                )
+            elif donor_idx != -1 and acceptor_idx == -1:
                 ex_num = tx_exons[donor_idx]['num']
-                feat = 'Novel 3\'ss from Exon {0}:'.format(ex_num)
-                desc = '{0}:{1}->{2} (Exon {3} 5\'ss to unannotated 3\'ss)'.format(chrom, jg['dPos'], jg['aPos'], ex_num)
-            elif acceptor_idx != -1 and acceptor_shift == 0 and donor_idx == -1:
+                shift_bp = (donor_shift or 0) + donor_ext_adj
+                if shift_bp == 0:
+                    feat = "Novel 3'ss from Exon {0}:".format(ex_num)
+                    desc = '{0}:{1}->{2} (Exon {3} 5\'ss to unannotated 3\'ss)'.format(
+                        chrom, jg['dPos'], jg['aPos'], ex_num
+                    )
+                else:
+                    feat = "Novel 3'ss from Exon {0} ({1} bp 5'ss):".format(
+                        ex_num, _sai2_signed_int(shift_bp)
+                    )
+                    desc = '{0}:{1}->{2}, {3} bp at Exon {4} 5\'ss to unannotated 3\'ss'.format(
+                        chrom, jg['dPos'], jg['aPos'], _sai2_signed_int(shift_bp), ex_num
+                    )
+                    phase_tag = get_phase_tag(shift_bp, shift_bp > 0)
+            elif acceptor_idx != -1 and donor_idx == -1:
                 ex_num = tx_exons[acceptor_idx]['num']
-                feat = 'Novel 5\'ss to Exon {0}:'.format(ex_num)
-                desc = '{0}:{1}->{2} (unannotated 5\'ss to Exon {3} 3\'ss)'.format(chrom, jg['dPos'], jg['aPos'], ex_num)
+                shift_bp = (acceptor_shift or 0) + acceptor_ext_adj
+                if shift_bp == 0:
+                    feat = "Novel 5'ss to Exon {0}:".format(ex_num)
+                    desc = '{0}:{1}->{2} (unannotated 5\'ss to Exon {3} 3\'ss)'.format(
+                        chrom, jg['dPos'], jg['aPos'], ex_num
+                    )
+                else:
+                    feat = "Novel 5'ss to Exon {0} ({1} bp 3'ss):".format(
+                        ex_num, _sai2_signed_int(shift_bp)
+                    )
+                    desc = '{0}:{1}->{2}, unannotated 5\'ss to {3} bp at Exon {4} 3\'ss'.format(
+                        chrom, jg['dPos'], jg['aPos'], _sai2_signed_int(shift_bp), ex_num
+                    )
+                    phase_tag = get_phase_tag(shift_bp, shift_bp > 0)
             else:
                 span_bp = abs(jg['aPos'] - jg['dPos']) + 1
                 feat = 'Junction gain ({0}->{1}):'.format(
@@ -4190,17 +4394,29 @@ def parse_spliceai2_record(record, pos, ref, alt, strand, vv_tx_info, transcript
                 })
 
         # ------------------------------------------------------------------
-        # Rule 3: lost junctions (JL) in 3 clinical tiers with unique IDs l1, l2, ...
-        #   - canonical adjacent exons (Exon i -> Exon i+1): shown if k == 0 or delta >= 0.10
-        #   - non-canonical annotated exon pair (e.g. Ex70 -> Ex72): shown if k == 0 or delta >= 0.25
-        #   - unannotated / intronic endpoint: shown if k == 0 or delta >= 0.25
+        # Rule 3: lost junctions (JL) in 3 strength tiers with unique IDs l1, l2, ...
+        #   - canonical adjacent exons (Exon i -> Exon i+1): shown if (k == 0 and delta >= 0.05) or delta >= 0.10
+        #   - non-canonical annotated exon pair (e.g. Ex70 -> Ex72): shown if (k == 0 and delta >= 0.05) or delta >= 0.25
+        #   - unannotated / intronic endpoint: shown if not echo loss and ((k == 0 and delta >= 0.05) or delta >= 0.25)
         # all 3 raw JL slots always remain visible in full6
         # ------------------------------------------------------------------
-        has_gain_010 = False
-        for jg in jxn_gains:
-            if jg['delta'] >= 0.10:
-                has_gain_010 = True
-                break
+        def in_sai2_win(g_coord):
+            return -32768 <= (g_coord - pos_int) <= 32767
+
+        canon_lost_donors = set()
+        canon_lost_acceptors = set()
+        for jl in jxn_losses:
+            if jl['delta'] < 0.05:
+                continue
+            c_d_idx, c_d_shift = _find_spliceai2_exon_site(
+                jl['dPos'], tx_exons, strand, tx_start, tx_end, 'don'
+            )
+            c_a_idx, c_a_shift = _find_spliceai2_exon_site(
+                jl['aPos'], tx_exons, strand, tx_start, tx_end, 'acc'
+            )
+            if c_d_idx != -1 and c_d_shift == 0 and c_a_idx == c_d_idx + 1 and c_a_shift == 0:
+                canon_lost_donors.add(jl['dPos'])
+                canon_lost_acceptors.add(jl['aPos'])
 
         loss_key_map = {}
         for jl in jxn_losses:
@@ -4215,17 +4431,89 @@ def parse_spliceai2_record(record, pos, ref, alt, strand, vv_tx_info, transcript
             )
             is_canon = donor_idx != -1 and donor_shift == 0 and acceptor_idx == donor_idx + 1 and acceptor_shift == 0
             is_annot_pair = donor_idx != -1 and donor_shift == 0 and acceptor_idx != -1 and acceptor_shift == 0 and acceptor_idx > donor_idx + 1
+            is_echo_loss = False
+            if not is_canon and not is_annot_pair:
+                if donor_idx == -1 and acceptor_idx != -1 and acceptor_shift == 0 and jl['aPos'] in canon_lost_acceptors:
+                    if not any(
+                        s['sign'] < 0 and s['delta'] >= 0.10 and s['type'] == 'don' and s['gPos'] == jl['dPos']
+                        for s in active_1d
+                    ):
+                        is_echo_loss = True
+                elif acceptor_idx == -1 and donor_idx != -1 and donor_shift == 0 and jl['dPos'] in canon_lost_donors:
+                    if not any(
+                        s['sign'] < 0 and s['delta'] >= 0.10 and s['type'] == 'acc' and s['gPos'] == jl['aPos']
+                        for s in active_1d
+                    ):
+                        is_echo_loss = True
 
             extra_note = ''
-            if is_canon and not has_gain_010:
-                prev_donor = tx_exons[donor_idx - 1]['c5'] if donor_idx > 0 else None
-                next_acceptor = tx_exons[acceptor_idx + 1]['c3'] if acceptor_idx + 1 < exon_count else None
-                beyond_window = (prev_donor is not None and abs(prev_donor - pos_int) > 32768) or \
-                    (next_acceptor is not None and abs(next_acceptor - pos_int) > 32768)
-                if beyond_window:
-                    extra_note = ' (flanking canonical site beyond +/-32.7 kb window - skipping not assessable)'
-                else:
-                    extra_note = ' (no coupled 2D junction gain >= 0.10 within +/-32.7 kb)'
+            if is_canon:
+                intr_lo = min(tx_exons[donor_idx]['end'], tx_exons[acceptor_idx]['end'])
+                intr_hi = max(tx_exons[donor_idx]['start'], tx_exons[acceptor_idx]['start'])
+                has_coupled_gain = False
+                for jg in jxn_gains:
+                    if jg['delta'] < 0.10:
+                        continue
+                    jg_d_idx, _ = _find_spliceai2_exon_site(
+                        jg['dPos'], tx_exons, strand, tx_start, tx_end, 'don'
+                    )
+                    jg_a_idx, _ = _find_spliceai2_exon_site(
+                        jg['aPos'], tx_exons, strand, tx_start, tx_end, 'acc'
+                    )
+                    if (
+                        jg_d_idx == donor_idx
+                        or jg_a_idx == acceptor_idx
+                        or intr_lo < jg['dPos'] < intr_hi
+                        or intr_lo < jg['aPos'] < intr_hi
+                        or (jg_d_idx != -1 and jg_a_idx != -1 and jg_d_idx < donor_idx and jg_a_idx > acceptor_idx)
+                    ):
+                        has_coupled_gain = True
+                        break
+                if not has_coupled_gain:
+                    don_lost = any(
+                        s['sign'] < 0 and s['delta'] >= 0.05 and s['type'] == 'don' and s['gPos'] == jl['dPos']
+                        for s in active_1d
+                    )
+                    acc_lost = any(
+                        s['sign'] < 0 and s['delta'] >= 0.05 and s['type'] == 'acc' and s['gPos'] == jl['aPos']
+                        for s in active_1d
+                    )
+                    prev_donor = tx_exons[donor_idx - 1]['c5'] if donor_idx > 0 else None
+                    next_acceptor = tx_exons[acceptor_idx + 1]['c3'] if acceptor_idx + 1 < exon_count else None
+                    if don_lost and not acc_lost:
+                        if donor_idx == 0:
+                            extra_note = " (5' terminal exon - exon skipping not possible; possible intron retention or transcript loss)"
+                        elif prev_donor is not None and not in_sai2_win(prev_donor):
+                            extra_note = ' (flanking canonical site beyond +/-32.7 kb window - skipping not assessable)'
+                        else:
+                            extra_note = ' (no coupled 2D junction gain >= 0.10 within +/-32.7 kb - possible intron retention or transcript loss)'
+                    elif acc_lost and not don_lost:
+                        if acceptor_idx == exon_count - 1:
+                            extra_note = " (3' terminal exon - exon skipping not possible; possible intron retention or transcript loss)"
+                        elif next_acceptor is not None and not in_sai2_win(next_acceptor):
+                            extra_note = ' (flanking canonical site beyond +/-32.7 kb window - skipping not assessable)'
+                        else:
+                            extra_note = ' (no coupled 2D junction gain >= 0.10 within +/-32.7 kb - possible intron retention or transcript loss)'
+                    elif don_lost and acc_lost:
+                        if donor_idx == 0:
+                            extra_note = " (5' terminal exon - exon skipping not possible; possible intron retention or transcript loss)"
+                        elif acceptor_idx == exon_count - 1:
+                            extra_note = " (3' terminal exon - exon skipping not possible; possible intron retention or transcript loss)"
+                        elif (prev_donor is not None and not in_sai2_win(prev_donor)) or \
+                                (next_acceptor is not None and not in_sai2_win(next_acceptor)):
+                            extra_note = ' (flanking canonical site beyond +/-32.7 kb window - skipping not assessable)'
+                        else:
+                            extra_note = ' (no coupled 2D junction gain >= 0.10 within +/-32.7 kb - possible intron retention or transcript loss)'
+                    else:
+                        if (prev_donor is not None and not in_sai2_win(prev_donor)) or \
+                                (next_acceptor is not None and not in_sai2_win(next_acceptor)):
+                            extra_note = ' (flanking canonical site beyond +/-32.7 kb window - skipping not assessable)'
+                        elif donor_idx == 0:
+                            extra_note = " (5' terminal exon - exon skipping not possible; possible intron retention or transcript loss)"
+                        elif acceptor_idx == exon_count - 1:
+                            extra_note = " (3' terminal exon - exon skipping not possible; possible intron retention or transcript loss)"
+                        else:
+                            extra_note = ' (no coupled 2D junction gain >= 0.10 within +/-32.7 kb - possible intron retention or transcript loss)'
 
             if is_canon:
                 feat = 'Canonical loss (Exon {0}->Exon {1}):'.format(
@@ -4234,7 +4522,7 @@ def parse_spliceai2_record(record, pos, ref, alt, strand, vv_tx_info, transcript
                 opt_label = 'Canonical junction loss (Exon {0}\u2192{1})'.format(
                     tx_exons[donor_idx]['num'], tx_exons[acceptor_idx]['num']
                 )
-                show_in_outcomes = jl['k'] == 0 or jl['delta'] >= 0.10
+                show_in_outcomes = (jl['k'] == 0 and jl['delta'] >= 0.05) or jl['delta'] >= 0.10
             elif is_annot_pair:
                 feat = 'Non-canonical junction loss (Exon {0}->Exon {1}):'.format(
                     tx_exons[donor_idx]['num'], tx_exons[acceptor_idx]['num']
@@ -4242,7 +4530,7 @@ def parse_spliceai2_record(record, pos, ref, alt, strand, vv_tx_info, transcript
                 opt_label = 'Non-canonical junction loss (Exon {0}\u2192{1})'.format(
                     tx_exons[donor_idx]['num'], tx_exons[acceptor_idx]['num']
                 )
-                show_in_outcomes = jl['k'] == 0 or jl['delta'] >= 0.25
+                show_in_outcomes = (jl['k'] == 0 and jl['delta'] >= 0.05) or jl['delta'] >= 0.25
             else:
                 feat = 'Unannotated junction loss ({0}->{1}):'.format(
                     _sai2_signed_int(jl['dDist']), _sai2_signed_int(jl['aDist'])
@@ -4250,7 +4538,9 @@ def parse_spliceai2_record(record, pos, ref, alt, strand, vv_tx_info, transcript
                 opt_label = 'Unannotated junction loss ({0}\u2192{1})'.format(
                     _sai2_signed_int(jl['dDist']), _sai2_signed_int(jl['aDist'])
                 )
-                show_in_outcomes = jl['k'] == 0 or jl['delta'] >= 0.25
+                show_in_outcomes = (not is_echo_loss) and (
+                    (jl['k'] == 0 and jl['delta'] >= 0.05) or jl['delta'] >= 0.25
+                )
 
             loss_id = ''
             if show_in_outcomes:
@@ -4269,6 +4559,7 @@ def parse_spliceai2_record(record, pos, ref, alt, strand, vv_tx_info, transcript
                     )
                 })
             jl['oid'] = loss_id
+            jl['shortDesc'] = feat.rstrip(':')
             loss_key_map[(jl['dPos'], jl['aPos'])] = jl
 
         # compute qualitative ALT exon height scaling ONLY for skipped exons or exons losing both flanking junctions
@@ -4295,15 +4586,29 @@ def parse_spliceai2_record(record, pos, ref, alt, strand, vv_tx_info, transcript
             exon['altScale'] = round(max(0.25, min(1.0, raw_scale)), 3)
 
         # ------------------------------------------------------------------
-        # Rule 4: 1D-only fallback when 1D delta > 0 without any 2D outcome
+        # Rule 4: 1D-only fallback when 1D delta >= 0.05 without any 2D outcome
         # ------------------------------------------------------------------
-        if not outcomes and top_1d is not None:
+        if not outcomes and top_1d is not None and top_1d['delta'] >= 0.05:
             label_map = {
                 'DG': '1D Donor gain:', 'DL': '1D Donor loss:',
                 'AG': '1D Acceptor gain:', 'AL': '1D Acceptor loss:'
             }
             r4_oid = 'o1' if top_1d['sign'] > 0 else 'l1'
             rule4_1d_bind = (top_1d['type'], top_1d['gPos'], top_1d['sign'], r4_oid)
+            r4_ex_note = ''
+            if not (top_1d['sign'] > 0 and is_intra_insertion(top_1d['dist'], top_1d['ref'])):
+                e_idx, e_shift = _find_spliceai2_exon_site(
+                    top_1d['gPos'], tx_exons, strand, tx_start, tx_end, top_1d['type']
+                )
+                if e_idx != -1:
+                    e_num = tx_exons[e_idx]['num']
+                    site_lbl = "5'ss" if top_1d['type'] == 'don' else "3'ss"
+                    if e_shift == 0:
+                        r4_ex_note = ' (Exon {0} canonical {1})'.format(e_num, site_lbl)
+                    else:
+                        r4_ex_note = ' (Exon {0} {1}, {2} bp)'.format(
+                            e_num, site_lbl, _sai2_signed_int(e_shift)
+                        )
             outcomes.append({
                 'id': r4_oid,
                 'feat': label_map.get(top_1d['short'], '1D {0}:'.format(top_1d['short'])),
@@ -4311,18 +4616,92 @@ def parse_spliceai2_record(record, pos, ref, alt, strand, vv_tx_info, transcript
                 'sDelta': top_1d['sTxt'],
                 'sColor': get_splice_predictor_color('spliceai2', top_1d['delta']),
                 'sSub': '({0}, {1})'.format(top_1d['short'], _sai2_signed_int(top_1d['dist'])),
-                'desc': '{0}:{1}, from {2:.2f} to {3:.2f} (no coupled 2D junction delta > 0)'.format(
-                    chrom, top_1d['gPos'], top_1d['ref'], top_1d['alt']
+                'desc': '{0}:{1}, from {2:.2f} to {3:.2f}{4} (no coupled 2D junction delta >= 0.05)'.format(
+                    chrom, top_1d['gPos'], top_1d['ref'], top_1d['alt'], r4_ex_note
                 )
             })
 
-        # populate canonical junctions within +/-45 kb for Sashimi anatomical context
-        # measured losses use real TSV scores; unchanged RefSeq junctions are marked unmeasured (no fake 0.95)
-        for idx in range(exon_count - 1):
+    # step 2: compute active outcome bounds, enclosing flanking exons, and contiguous local_exons
+    outcome_coords = [var_start, var_end]
+    for jx in alt_jxns + ref_jxns:
+        if jx.get('oid'):
+            outcome_coords.append(jx['d'])
+            outcome_coords.append(jx['a'])
+    for jl in jxn_losses:
+        if jl.get('oid'):
+            outcome_coords.append(jl['dPos'])
+            outcome_coords.append(jl['aPos'])
+    for pe in pseudo_exons:
+        outcome_coords.append(pe['start'])
+        outcome_coords.append(pe['end'])
+    if rule4_1d_bind is not None:
+        outcome_coords.append(rule4_1d_bind[1])
+    min_act = min(outcome_coords)
+    max_act = max(outcome_coords)
+
+    # identify exons enclosing or flanking the variant on either strand
+    ov_indices = [idx for idx, ex in enumerate(tx_exons) if ex['end'] >= var_start and ex['start'] <= var_end]
+    enclosing_indices = set(ov_indices)
+    neighbor_req = set()
+    if ov_indices:
+        if min(ov_indices) - 1 >= 0:
+            neighbor_req.add(min(ov_indices) - 1)
+        if max(ov_indices) + 1 < exon_count:
+            neighbor_req.add(max(ov_indices) + 1)
+    else:
+        best_left_idx = None
+        best_right_idx = None
+        for idx, ex in enumerate(tx_exons):
+            if ex['end'] < var_start:
+                if best_left_idx is None or ex['end'] > tx_exons[best_left_idx]['end']:
+                    best_left_idx = idx
+            if ex['start'] > var_end:
+                if best_right_idx is None or ex['start'] < tx_exons[best_right_idx]['start']:
+                    best_right_idx = idx
+        if best_left_idx is not None:
+            enclosing_indices.add(best_left_idx)
+            neighbor_req.add(best_left_idx)
+        if best_right_idx is not None:
+            enclosing_indices.add(best_right_idx)
+            neighbor_req.add(best_right_idx)
+
+    # collect exons overlapping active outcome span (including extensions) and build contiguous local_exons
+    outcome_exon_indices = []
+    for idx, ex in enumerate(tx_exons):
+        ex_lo = min([ex['start']] + [e['start'] for e in ex.get('exts', [])])
+        ex_hi = max([ex['end']] + [e['end'] for e in ex.get('exts', [])])
+        if ex_hi >= min_act - 5 and ex_lo <= max_act + 5:
+            outcome_exon_indices.append(idx)
+
+    req_indices = set(outcome_exon_indices) | enclosing_indices | neighbor_req
+    for idx, ex in enumerate(tx_exons):
+        if ex['end'] >= pos_int - 45000 and ex['start'] <= pos_int + 45000:
+            req_indices.add(idx)
+
+    min_req = None
+    max_req = None
+    if req_indices:
+        min_req = min(req_indices)
+        max_req = max(req_indices)
+        local_exons = tx_exons[min_req:max_req + 1]
+    elif tx_exons:
+        nearest = sorted(
+            range(exon_count),
+            key=lambda i: min(abs(tx_exons[i]['start'] - pos_int), abs(tx_exons[i]['end'] - pos_int))
+        )[:4]
+        min_req = min(nearest)
+        max_req = max(nearest)
+        local_exons = tx_exons[min_req:max_req + 1]
+    else:
+        local_exons = []
+
+    # populate canonical junctions across contiguous local_exons for Sashimi anatomical context
+    # measured losses use real TSV scores; unchanged RefSeq junctions are marked unmeasured (no fake 0.95)
+    emitted_loss_oids = set()
+    if not is_oob_guard and min_req is not None and max_req is not None:
+        for idx in range(min_req, max_req):
             donor_canon = tx_exons[idx]['c5']
             acceptor_canon = tx_exons[idx + 1]['c3']
-            if abs(donor_canon - pos_int) > 45000 and abs(acceptor_canon - pos_int) > 45000:
-                continue
             jl = loss_key_map.get((donor_canon, acceptor_canon))
             canon_label = 'Canonical Exon {0}->Exon {1}'.format(
                 tx_exons[idx]['num'], tx_exons[idx + 1]['num']
@@ -4334,6 +4713,8 @@ def parse_spliceai2_record(record, pos, ref, alt, strand, vv_tx_info, transcript
                     break
             if jl is not None:
                 loss_id = jl.get('oid', '')
+                if loss_id:
+                    emitted_loss_oids.add(loss_id)
                 ref_jxns.append({
                     'd': donor_canon, 'a': acceptor_canon, 'score': jl['ref'], 'oid': loss_id,
                     'tPref': 0.65, 'desc': 'WT {0}'.format(canon_label)
@@ -4362,14 +4743,28 @@ def parse_spliceai2_record(record, pos, ref, alt, strand, vv_tx_info, transcript
                     'unmeasured': True, 'desc': 'Annotated RefSeq junction ({0})'.format(canon_label)
                 })
 
-    # keep only exons within +/-45 kb of variant for compact payload (fallback to nearest exons in huge introns)
-    local_exons = []
-    for exon in tx_exons:
-        if exon['end'] >= pos_int - 45000 and exon['start'] <= pos_int + 45000:
-            local_exons.append(exon)
-    if not local_exons and tx_exons:
-        nearest = sorted(tx_exons, key=lambda ex: min(abs(ex['start'] - pos_int), abs(ex['end'] - pos_int)))[:4]
-        local_exons = sorted(nearest, key=lambda ex: ex['num'])
+    # emit WT + residual/ghost arcs for retained non-canonical or unannotated losses so SVG filtering never blanks
+    for jl in jxn_losses:
+        loss_id = jl.get('oid')
+        if loss_id and loss_id not in emitted_loss_oids:
+            loss_desc = jl.get('shortDesc', 'Junction')
+            ref_jxns.append({
+                'd': jl['dPos'], 'a': jl['aPos'], 'score': jl['ref'], 'oid': loss_id,
+                'tPref': 0.58, 'desc': 'WT {0}'.format(loss_desc)
+            })
+            if jl['alt'] >= 0.02:
+                alt_jxns.append({
+                    'd': jl['dPos'], 'a': jl['aPos'], 'score': jl['alt'], 'ref': jl['ref'],
+                    'delta': -jl['delta'], 'oid': loss_id, 'col': '#64748b',
+                    'tPref': 0.58, 'desc': loss_desc
+                })
+            else:
+                alt_jxns.append({
+                    'd': jl['dPos'], 'a': jl['aPos'], 'score': 0.0, 'ref': jl['ref'],
+                    'delta': -jl['delta'], 'oid': loss_id, 'col': '#94a3b8',
+                    'lostGhost': True, 'tPref': 0.58, 'desc': loss_desc
+                })
+            emitted_loss_oids.add(loss_id)
 
     # map each genomic (type, pos) endpoint to all outcome IDs (o1.., l1..) that use that splice site
     site_oids = {}
@@ -4418,36 +4813,38 @@ def parse_spliceai2_record(record, pos, ref, alt, strand, vv_tx_info, transcript
                 'oids': sorted(site_oids.get(('acc', exon['c3']), set()))
             })
 
-    # compute initial auto-fit zoom window from strong junctions (>=0.10) so distant 0.01 noise does not crush the view
-    strong_jxns = []
-    for jx in jxn_gains + jxn_losses:
-        if jx['delta'] >= 0.10:
-            strong_jxns.append(jx)
-    win_jxns = strong_jxns if strong_jxns else (jxn_gains + jxn_losses)
-    active_coords = [pos_int]
-    for jx in win_jxns:
-        active_coords.append(jx['dPos'])
-        active_coords.append(jx['aPos'])
-    min_act = min(active_coords)
-    max_act = max(active_coords)
-    touched_exons = []
-    for exon in local_exons:
-        if exon['end'] >= min_act - 5 and exon['start'] <= max_act + 5:
-            touched_exons.append(exon)
-    if touched_exons:
-        min_act = min(min_act, min(ex['start'] for ex in touched_exons))
-        max_act = max(max_act, max(ex['end'] for ex in touched_exons))
-    elif local_exons:
-        min_act = min(min_act, min(ex['start'] for ex in local_exons))
-        max_act = max(max_act, max(ex['end'] for ex in local_exons))
-    pad_bp = max(450, int(round((max_act - min_act) * 0.10)))
+    # compute coreRegion (exact unpadded exon/outcome span) and autoRegion (with 6% genomic padding)
+    auto_exon_indices = set(enclosing_indices) | set(outcome_exon_indices)
+    if len(auto_exon_indices) == 1 and len(local_exons) > 1 and min_req is not None:
+        only_idx = next(iter(auto_exon_indices))
+        cand_indices = [c for c in (only_idx - 1, only_idx + 1) if min_req <= c <= max_req]
+        if cand_indices:
+            best_cand = min(
+                cand_indices,
+                key=lambda c: min(abs(tx_exons[c]['start'] - pos_int), abs(tx_exons[c]['end'] - pos_int))
+            )
+            auto_exon_indices.add(best_cand)
+
+    for idx in auto_exon_indices:
+        ex = tx_exons[idx]
+        ex_lo = min([ex['start']] + [e['start'] for e in ex.get('exts', [])])
+        ex_hi = max([ex['end']] + [e['end'] for e in ex.get('exts', [])])
+        min_act = min(min_act, ex_lo)
+        max_act = max(max_act, ex_hi)
+    for pe in pseudo_exons:
+        min_act = min(min_act, pe['start'])
+        max_act = max(max_act, pe['end'])
+
+    core_region = [min_act, max_act]
+    pad_bp = max(450, int(round((max_act - min_act) * 0.06)))
+    auto_region = [min_act - pad_bp, max_act + pad_bp]
 
     if local_exons:
-        full_lo = min(min_act, min(ex['start'] for ex in local_exons)) - 600
-        full_hi = max(max_act, max(ex['end'] for ex in local_exons)) + 600
+        full_lo = min(auto_region[0], min(ex['start'] for ex in local_exons) - 600)
+        full_hi = max(auto_region[1], max(ex['end'] for ex in local_exons) + 600)
     else:
-        full_lo = min(min_act, pos_int - 500) - 600
-        full_hi = max(max_act, pos_int + 500) + 600
+        full_lo = min(auto_region[0], pos_int - 1100)
+        full_hi = max(auto_region[1], pos_int + 1100)
 
     all_exons = sorted(local_exons + pseudo_exons, key=lambda ex: ex['start'])
     clean_exons = []
@@ -4465,9 +4862,21 @@ def parse_spliceai2_record(record, pos, ref, alt, strand, vv_tx_info, transcript
             if exon.get('skippedBy'):
                 item['skippedBy'] = exon['skippedBy']
             if exon.get('exts'):
-                item['exts'] = exon['exts']
+                item['exts'] = [
+                    {
+                        'start': e['start'], 'end': e['end'],
+                        'oid': e['oid'], 'bp': e['bp'], 'score': e['score']
+                    }
+                    for e in exon['exts']
+                ]
             if exon.get('truncs'):
-                item['truncs'] = exon['truncs']
+                item['truncs'] = [
+                    {
+                        'start': t['start'], 'end': t['end'],
+                        'oid': t['oid'], 'bp': t['bp']
+                    }
+                    for t in exon['truncs']
+                ]
         clean_exons.append(item)
 
     slim_outcomes = []
@@ -4491,7 +4900,8 @@ def parse_spliceai2_record(record, pos, ref, alt, strand, vv_tx_info, transcript
         'alt': alt_seq.upper(),
         'strand': strand,
         'cName': c_name or '{0}:{1}{2}>{3}'.format(chrom, pos_int, ref_seq, alt_seq),
-        'autoRegion': [min_act - pad_bp, max_act + pad_bp],
+        'coreRegion': core_region,
+        'autoRegion': auto_region,
         'fullRegion': [full_lo, full_hi],
         'exons': clean_exons,
         'outcomes': slim_outcomes,
@@ -4611,11 +5021,13 @@ def find_spliceai2_alt_transcripts(
             continue
         strong_jxns.append(jxn)
 
-    strong_1d_losses = [
+    strong_1d_sites = [
         site for site in active_1d
-        if site['sign'] < 0 and site['delta'] >= threshold
+        if site['delta'] >= threshold and not (
+            site['sign'] > 0 and is_intra_insertion(site['dist'], site['ref'])
+        )
     ]
-    if not strong_jxns and not strong_1d_losses:
+    if not strong_jxns and not strong_1d_sites:
         return []
 
     curr = _build_sai2_tx_anchors(curr_tx_info, strand)
@@ -4674,9 +5086,14 @@ def find_spliceai2_alt_transcripts(
                         skip_label = 'Exons {0}-{1}'.format(
                             skipped_exons[0]['num'], skipped_exons[-1]['num']
                         )
-                    ev_desc = '{0} skipping (-{1} bp, {2}; {3} {4})'.format(
-                        skip_label, skip_bp, short_phase(skip_bp), jxn['short'], jxn['sTxt']
-                    )
+                    if jxn['sign'] > 0:
+                        ev_desc = '{0} skipping (-{1} bp, {2}; {3} {4})'.format(
+                            skip_label, skip_bp, short_phase(skip_bp), jxn['short'], jxn['sTxt']
+                        )
+                    else:
+                        ev_desc = 'Loss of {0} skipping ({1} {2})'.format(
+                            skip_label, jxn['short'], jxn['sTxt']
+                        )
                     events.append((
                         jxn['delta'], 2,
                         'b1_{0}_{1}'.format(skipped_exons[0]['num'], skipped_exons[-1]['num']),
@@ -4691,8 +5108,9 @@ def find_spliceai2_alt_transcripts(
                     if jxn['delta'] > max_delta:
                         max_delta = jxn['delta']
                     affected_exon_sigs.add(('shift_don', d_ex['c3'], d_ex['c5']))
-                    ev_desc = "Exon {0} 5'ss shift ({1} bp, {2}; {3} {4})".format(
-                        d_ex['num'], _sai2_signed_int(d_shift),
+                    b2_don_prefix = '' if jxn['sign'] > 0 else 'Loss of '
+                    ev_desc = "{0}Exon {1} 5'ss shift ({2} bp, {3}; {4} {5})".format(
+                        b2_don_prefix, d_ex['num'], _sai2_signed_int(d_shift),
                         short_phase(d_shift), jxn['short'], jxn['sTxt']
                     )
                     events.append((
@@ -4707,8 +5125,9 @@ def find_spliceai2_alt_transcripts(
                     if jxn['delta'] > max_delta:
                         max_delta = jxn['delta']
                     affected_exon_sigs.add(('shift_acc', a_ex['c3'], a_ex['c5']))
-                    ev_desc = "Exon {0} 3'ss shift ({1} bp, {2}; {3} {4})".format(
-                        a_ex['num'], _sai2_signed_int(a_shift),
+                    b2_acc_prefix = '' if jxn['sign'] > 0 else 'Loss of '
+                    ev_desc = "{0}Exon {1} 3'ss shift ({2} bp, {3}; {4} {5})".format(
+                        b2_acc_prefix, a_ex['num'], _sai2_signed_int(a_shift),
                         short_phase(a_shift), jxn['short'], jxn['sTxt']
                     )
                     events.append((
@@ -4791,8 +5210,8 @@ def find_spliceai2_alt_transcripts(
                     )
                     events.append((jxn['delta'], 1, 'a_acc_{0}'.format(alt_ex['num']), ev_desc))
 
-        # Trigger (a) on strong 1D site losses (DL / AL)
-        for site in strong_1d_losses:
+        # Trigger (a) on strong 1D site changes (DL / AL / DG / AG)
+        for site in strong_1d_sites:
             if site['type'] == 'don' and \
                     site['gPos'] not in curr['donors'] and \
                     site['gPos'] in alt_a['donors']:

@@ -1867,6 +1867,88 @@ def test_parse_spliceai2_record_met_exon14_real_tsv():
     assert res_lower['plotData']['alt'] == 'A'
 
 
+def test_parse_spliceai2_record_auto_region_enclosing_exons():
+    # Case A: MET:c.-15+3300A>G-like Intron 1 pseudo-exon with weak Ex1->PE (+0.09 < 0.10) and strong PE->Ex2 (+0.22)
+    vv_met_pe = {
+        'tx_start': 116672196,
+        'tx_end': 116710150,
+        'exons': [
+            {'num': 1, 'start': 116672196, 'end': 116672500},
+            {'num': 2, 'start': 116700000, 'end': 116700150},
+            {'num': 3, 'start': 116710000, 'end': 116710150},
+        ]
+    }
+    pos_pe = 116675800
+    row_pe = _make_sai2_row('chr7', pos_pe, 'A', 'G', '+', summary='0.22', overrides={
+        5: '0.22', 8: '0.00', 11: '0.22', 14: '0',
+        29: '0.09', 32: '0.00', 35: '0.09', 38: str(116675699 - pos_pe),
+        53: '0.22', 56: '0.00', 59: '0.22', 62: '1', 65: str(116699999 - pos_pe),
+        54: '0.09', 57: '0.00', 60: '0.09', 63: str(116672501 - pos_pe), 66: str(116675699 - pos_pe),
+        55: '0.01', 58: '0.00', 61: '0.01', 64: '1', 67: str(116709999 - pos_pe),  # 0.01 noise must not stretch view
+    })
+    res_pe = md_utilities.parse_spliceai2_record(
+        row_pe, pos_pe, 'A', 'G', '+', vv_met_pe, 'NM_000245.4', 'c.-15+3300A>G'
+    )
+    assert res_pe is not None
+    assert res_pe['outcomes'][0]['feat'] == 'Cryptic exon (Exon 1-Exon 2):'
+    assert res_pe['plotData']['coreRegion'] == [116672196, 116700150]
+    assert res_pe['autoRegion'][0] < 116672196
+    assert res_pe['autoRegion'][1] > 116700150
+    assert res_pe['plotData']['autoRegion'] == res_pe['autoRegion']
+    ex_nums_pe = [e['num'] for e in res_pe['exons'] if not e.get('pseudo')]
+    assert 1 in ex_nums_pe and 2 in ex_nums_pe
+
+    # Case B (+ strand): unilateral intronic variant inside a giant 60 kb intron (Ex2 > 45 kb away)
+    vv_giant_plus = {
+        'tx_start': 1000,
+        'tx_end': 65100,
+        'exons': [
+            {'num': 1, 'start': 1000, 'end': 1100},
+            {'num': 2, 'start': 61101, 'end': 61200},
+            {'num': 3, 'start': 65000, 'end': 65100},
+        ]
+    }
+    pos_gp = 10000  # 51.1 kb from Ex2 (>45 kb), unilateral gain from Ex1 c5=1101 -> 10000
+    row_gp = _make_sai2_row('chr7', pos_gp, 'A', 'G', '+', summary='0.45', overrides={
+        29: '0.45', 32: '0.00', 35: '0.45', 38: '0',
+        53: '0.45', 56: '0.00', 59: '0.45', 62: str(1101 - pos_gp), 65: '0',
+    })
+    res_gp = md_utilities.parse_spliceai2_record(
+        row_gp, pos_gp, 'A', 'G', '+', vv_giant_plus, 'NM_000111.1', 'c.100+8900A>G'
+    )
+    assert res_gp is not None
+    assert [e['num'] for e in res_gp['exons'] if not e.get('pseudo')] == [1, 2]
+    assert res_gp['plotData']['coreRegion'] == [1000, 61200]
+    assert res_gp['autoRegion'][0] < 1000 and res_gp['autoRegion'][1] > 61200
+    assert any(j['d'] == 1101 and j['a'] == 61100 and j.get('unmeasured') for j in res_gp['refJxns'])
+    assert any(j['d'] == 1101 and j['a'] == 61100 and j.get('unmeasured') for j in res_gp['altJxns'])
+
+    # Case B (- strand): unilateral intronic variant inside a giant 60 kb intron (Ex2 > 45 kb away)
+    vv_giant_minus = {
+        'tx_start': 1000,
+        'tx_end': 65100,
+        'exons': [
+            {'num': 1, 'start': 65000, 'end': 65100},
+            {'num': 2, 'start': 4900, 'end': 4999},
+            {'num': 3, 'start': 1000, 'end': 1100},
+        ]
+    }
+    pos_gm = 56000  # 51.0 kb from Ex2 (>45 kb), unilateral gain from Ex1 c5=64999 -> 56000
+    row_gm = _make_sai2_row('chr3', pos_gm, 'T', 'C', '-', summary='0.45', overrides={
+        29: '0.45', 32: '0.00', 35: '0.45', 38: '0',
+        53: '0.45', 56: '0.00', 59: '0.45', 62: str(64999 - pos_gm), 65: '0',
+    })
+    res_gm = md_utilities.parse_spliceai2_record(
+        row_gm, pos_gm, 'T', 'C', '-', vv_giant_minus, 'NM_000222.1', 'c.100+9000A>G'
+    )
+    assert res_gm is not None
+    assert sorted(e['num'] for e in res_gm['exons'] if not e.get('pseudo')) == [1, 2]
+    assert res_gm['plotData']['coreRegion'] == [4900, 65100]
+    assert res_gm['autoRegion'][0] < 4900 and res_gm['autoRegion'][1] > 65100
+    assert any(j['d'] == 64999 and j['a'] == 5000 and j.get('unmeasured') for j in res_gm['refJxns'])
+    assert any(j['d'] == 64999 and j['a'] == 5000 and j.get('unmeasured') for j in res_gm['altJxns'])
+
+
 def test_spliceai2_antisense_genes_and_builder(tmp_path):
     import os
 
@@ -2376,6 +2458,222 @@ def test_find_spliceai2_alt_transcripts_anti_noise_and_clinical_cases():
     )
     assert len(opp_dr['mdVariants']) == 1
     assert opp_dr['mdVariants'][0]['feature_id'] == 777
+
+
+def test_parse_spliceai2_record_rules_p0_p1_audit():
+    # Case 1: MET:c.-14-17T>A (7-116699054-T-A) - 3 clean outcomes, single deduplicated Exon 2 ext box,
+    # order-independent 4-lock partner echo suppression, no orphan JL, all raw slots intact in full6
+    vv_met_c14 = {
+        'tx_start': 116672196,
+        'tx_end': 116710150,
+        'exons': [
+            {'num': 1, 'start': 116672196, 'end': 116672500},
+            {'num': 2, 'start': 116699071, 'end': 116700284},
+            {'num': 3, 'start': 116710000, 'end': 116710150},
+        ]
+    }
+    pos_c1 = 116699054
+    # Put non-RefSeq partner echo at rank 0 (higher delta than NM_curr primary at rank 1) to verify order-independence
+    row_c1 = _make_sai2_row('chr7', pos_c1, 'T', 'A', '+', summary='0.72', overrides={
+        29: '0.68', 32: '0.02', 35: '0.70', 38: '1',                         # AG +0.68 at Ex2 cryptic 3'ss (116699055)
+        41: '0.72', 44: '0.88', 47: '0.16', 50: str(116699070 - pos_c1),     # AL -0.72 at Ex2 canonical c3 (116699070)
+        53: '0.70', 56: '0.05', 59: '0.75', 62: str(116680000 - pos_c1), 65: '1',  # JG[0] echo alt-Ex1 -> Ex2 +15 bp
+        54: '0.65', 57: '0.01', 60: '0.66', 63: str(116672501 - pos_c1), 66: '1',  # JG[1] primary Ex1 c5 -> Ex2 +15 bp
+        55: '0.22', 58: '0.00', 61: '0.22', 64: str(116672521 - pos_c1), 67: '1',  # JG[2] Ex1 +20 bp -> Ex2 +15 bp
+        68: '0.72', 71: '0.85', 74: '0.13', 77: str(116672501 - pos_c1), 80: str(116699070 - pos_c1),  # JL[0] canonical
+        69: '0.32', 72: '0.35', 75: '0.03', 78: str(116680000 - pos_c1), 81: str(116699070 - pos_c1),  # JL[1] echo loss
+    })
+    res_c1 = md_utilities.parse_spliceai2_record(
+        row_c1, pos_c1, 'T', 'A', '+', vv_met_c14, 'NM_000245.4', 'c.-14-17T>A'
+    )
+    assert res_c1 is not None
+    assert [o['id'] for o in res_c1['outcomes']] == ['o1', 'o2', 'l1']
+    assert res_c1['outcomes'][0]['feat'] == "Cryptic 3'ss (Exon 2, +15 bp):"
+    assert res_c1['outcomes'][1]['feat'] == "Dual cryptic 5'ss/3'ss (Exon 1->Exon 2):"
+    assert res_c1['outcomes'][2]['feat'] == 'Canonical loss (Exon 1->Exon 2):'
+    ex2_c1 = [e for e in res_c1['exons'] if e['num'] == 2][0]
+    assert len(ex2_c1['exts']) == 1
+    assert ex2_c1['exts'][0]['oid'] == 'o1,o2'
+    assert ex2_c1['exts'][0]['bp'] == 15
+    assert ex2_c1['exts'][0]['score'] == 0.66
+    assert 'oids' not in ex2_c1['exts'][0]
+    # All raw JG and JL slots remain intact in full6
+    assert res_c1['full6'][4]['ranks'][0]['delta'] == '+0.70'
+    assert res_c1['full6'][4]['ranks'][1]['delta'] == '+0.65'
+    assert res_c1['full6'][4]['ranks'][2]['delta'] == '+0.22'
+    assert res_c1['full6'][5]['ranks'][0]['delta'] == '-0.72'
+    assert res_c1['full6'][5]['ranks'][1]['delta'] == '-0.32'
+
+    # Case 2: Giant-intron (>32.7 kb) counterexample where -3254->+1 is NOT suppressed
+    vv_giant = {
+        'tx_start': 1000,
+        'tx_end': 60500,
+        'exons': [
+            {'num': 1, 'start': 1000, 'end': 1100},
+            {'num': 2, 'start': 50071, 'end': 50500},
+        ]
+    }
+    pos_c2 = 50054
+    row_c2 = _make_sai2_row('chr7', pos_c2, 'T', 'A', '+', summary='0.60', overrides={
+        29: '0.60', 32: '0.02', 35: '0.62', 38: '1',                         # AG +0.60 at 50055 (+15 bp Ex2 3'ss)
+        53: '0.55', 56: '0.04', 59: '0.59', 62: '-3254', 65: '1',            # -3254 -> +1 (no Ex1 coverage in 32.7 kb)
+        68: '0.40', 71: '0.45', 74: '0.05', 77: '-3254', 80: str(50070 - pos_c2),
+    })
+    res_c2 = md_utilities.parse_spliceai2_record(
+        row_c2, pos_c2, 'T', 'A', '+', vv_giant, 'NM_000245.4', 'c.-14-17T>A'
+    )
+    assert res_c2['outcomes'][0]['feat'] == "Novel 5'ss to Exon 2 (+15 bp 3'ss):"
+    assert '+15 bp at Exon 2 3\'ss' in res_c2['outcomes'][0]['desc']
+    ex2_c2 = [e for e in res_c2['exons'] if e['num'] == 2][0]
+    assert len(ex2_c2['exts']) == 1 and ex2_c2['exts'][0]['bp'] == 15
+
+    # Case 3: MET:c.-15+3300A>G secondary -4->+19872 (Novel 3'ss from Cryptic exon) + dual match_1d_site (DG/AG)
+    vv_pe_sec = {
+        'tx_start': 116672196,
+        'tx_end': 116710150,
+        'exons': [
+            {'num': 1, 'start': 116672196, 'end': 116672500},
+            {'num': 2, 'start': 116700000, 'end': 116700150},
+        ]
+    }
+    pos_c3 = 116675800
+    row_c3 = _make_sai2_row('chr7', pos_c3, 'A', 'G', '+', summary='0.28', overrides={
+        5: '0.26', 8: '0.01', 11: '0.27', 14: '-4',                          # DG +0.26 at PE 5'ss (116675796)
+        29: '0.18', 32: '0.00', 35: '0.18', 38: '-101',                      # AG +0.18 at PE 3'ss (116675699)
+        53: '0.28', 56: '0.00', 59: '0.28', 62: '-4', 65: str(116699999 - pos_c3),
+        54: '0.16', 57: '0.00', 60: '0.16', 63: str(116672501 - pos_c3), 66: '-101',
+        55: '0.14', 58: '0.00', 61: '0.14', 64: '-4', 67: '19872',           # PE 5'ss -> unannotated intronic 3'ss
+    })
+    res_c3 = md_utilities.parse_spliceai2_record(
+        row_c3, pos_c3, 'A', 'G', '+', vv_pe_sec, 'NM_000245.4', 'c.-15+3300A>G'
+    )
+    assert res_c3['outcomes'][0]['feat'] == 'Cryptic exon (Exon 1-Exon 2):'
+    assert res_c3['outcomes'][0]['sDelta'] == '+0.26'
+    assert res_c3['outcomes'][0]['sSub'] == '(DG, -4; AG +0.18, -101)'
+    assert res_c3['outcomes'][1]['feat'] == "Novel 3'ss from Cryptic exon (-4->+19872):"
+    assert "Cryptic exon 5'ss to unannotated intronic 3'ss" in res_c3['outcomes'][1]['desc']
+
+    # Case 4: Short-intron (100 bp) in_bounds order + >300 bp intra-exonic truncation + exitron + boundary ins
+    vv_short = {
+        'tx_start': 1000,
+        'tx_end': 2700,
+        'exons': [
+            {'num': 1, 'start': 1000, 'end': 1100},
+            {'num': 2, 'start': 1201, 'end': 2500},
+            {'num': 3, 'start': 2601, 'end': 2700},
+        ]
+    }
+    # 1250 is 149 bp from Ex1 c5=1101 (out-of-bounds) vs 1251 bp from Ex2 c5=2501 (valid intra-exonic truncation)
+    assert md_utilities._find_spliceai2_exon_site(
+        1250,
+        [
+            {'start': 1000, 'end': 1100, 'c3': None, 'c5': 1101},
+            {'start': 1201, 'end': 2500, 'c3': 1200, 'c5': 2501},
+            {'start': 2601, 'end': 2700, 'c3': 2600, 'c5': None},
+        ],
+        '+', 1000, 2700, 'don'
+    ) == (1, -1251)
+
+    pos_c4 = 1500
+    row_c4 = _make_sai2_row('chr4', pos_c4, 'A', 'G', '+', summary='0.60', overrides={
+        53: '0.60', 56: '0.01', 59: '0.61', 62: str(1250 - pos_c4), 65: str(2600 - pos_c4),  # >300 bp truncation
+        54: '0.35', 57: '0.00', 60: '0.35', 63: '0', 66: '300',                              # exitron 1500..1800 (-301 bp)
+    })
+    res_c4 = md_utilities.parse_spliceai2_record(
+        row_c4, pos_c4, 'A', 'G', '+', vv_short, 'NM_000444.1'
+    )
+    assert res_c4['outcomes'][0]['feat'] == "Cryptic 5'ss (Exon 2, -1251 bp):"
+    assert res_c4['outcomes'][1]['feat'] == 'Internal exon deletion (Exon 2):'
+    assert res_c4['plotData']['outcomes'][1]['optLabel'] == 'Exon 2 internal deletion (-301 bp, frameshift)'
+    assert '-301 bp intra-exonic splicing within Exon 2' in res_c4['outcomes'][1]['desc']
+    ex2_c4 = [e for e in res_c4['exons'] if e['num'] == 2][0]
+    assert 'altScale' not in ex2_c4
+    assert any(t['start'] == 1500 and t['end'] == 1800 and t['bp'] == -301 for t in ex2_c4['truncs'])
+    assert any(t['start'] == 1250 and t['end'] == 2500 and t['bp'] == -1251 for t in ex2_c4['truncs'])
+    # Boundary insertion at seg_lo (pe_start / ext_start) adjusts mrna_bp
+    assert md_utilities._vcf_indel_seg_adj(100, 'G', 'GTT', 101, 120) == 2
+
+    # Case 5: Retained non-canonical JL (>=0.25) emits WT + lostGhost arcs and binds sites1D oids
+    vv_nc_jl = {
+        'tx_start': 1000,
+        'tx_end': 3100,
+        'exons': [
+            {'num': 1, 'start': 1000, 'end': 1100},
+            {'num': 2, 'start': 2000, 'end': 2100},
+            {'num': 3, 'start': 3000, 'end': 3100},
+        ]
+    }
+    pos_c5 = 1101
+    row_c5 = _make_sai2_row('chr5', pos_c5, 'G', 'A', '+', summary='0.40', overrides={
+        17: '0.40', 20: '0.80', 23: '0.40', 26: '0',                         # DL at Ex1 c5 (1101)
+        69: '0.39', 72: '0.40', 75: '0.01', 78: '0', 81: str(2999 - pos_c5), # k=1 non-canon Ex1->Ex3 JL >= 0.25
+    })
+    res_c5 = md_utilities.parse_spliceai2_record(
+        row_c5, pos_c5, 'G', 'A', '+', vv_nc_jl, 'NM_000555.1'
+    )
+    assert [o['id'] for o in res_c5['outcomes']] == ['l1']
+    assert res_c5['outcomes'][0]['feat'] == 'Non-canonical junction loss (Exon 1->Exon 3):'
+    assert any(
+        j['d'] == 1101 and j['a'] == 2999 and j['oid'] == 'l1' and abs(j['score'] - 0.40) < 1e-6
+        for j in res_c5['refJxns']
+    )
+    assert any(
+        j['d'] == 1101 and j['a'] == 2999 and j['oid'] == 'l1' and j.get('lostGhost') is True
+        and j['col'] == '#94a3b8'
+        for j in res_c5['altJxns']
+    )
+    s_c5 = [s for s in res_c5['sites1D'] if s['type'] == 'don' and s['pos'] == 1101][0]
+    assert 'l1' in s_c5['oids']
+
+    # Case 6: find_spliceai2_alt_transcripts negative-sign JL ('Loss of ...') + strong 1D gain (DG >= 0.25)
+    alt_tx_curr = {
+        'tx_start': 1000, 'tx_end': 5100,
+        'exons': [
+            {'num': 1, 'start': 1000, 'end': 1100},
+            {'num': 3, 'start': 5000, 'end': 5100},
+        ]
+    }
+    alt_tx_cas = {
+        'tx_start': 1000, 'tx_end': 5100,
+        'exons': [
+            {'num': 1, 'start': 1000, 'end': 1100},
+            {'num': 2, 'start': 3000, 'end': 3099},
+            {'num': 3, 'start': 5000, 'end': 5100},
+        ]
+    }
+    # Negative-sign JL Ex1->Ex3 (-0.45) triggers 'Loss of Exon 2 skipping (JL -0.45)' + DG +0.35 at Ex2 c5 (3100)
+    pos_c6 = 3100
+    row_c6 = _make_sai2_row('chr6', pos_c6, 'A', 'G', '+', summary='0.45', overrides={
+        5: '0.35', 8: '0.10', 11: '0.45', 14: '0',                           # strong DG +0.35 at Ex2 c5 (3100)
+        68: '0.45', 71: '0.50', 74: '0.05', 77: str(1101 - pos_c6), 80: str(4999 - pos_c6),  # JL Ex1->Ex3
+    })
+    res_c6 = md_utilities.find_spliceai2_alt_transcripts(
+        row_c6, pos_c6, 'A', 'G', '+', alt_tx_curr, {'NM_000600.1': alt_tx_cas},
+        current_transcript='NM_000601.1'
+    )
+    assert len(res_c6) == 1
+    assert 'Loss of Exon 2 skipping (JL -0.45)' in res_c6[0]['summary']
+    assert "Matches canonical Exon 2 5'ss (DG +0.35)" in res_c6[0]['summary']
+
+    # Negative-sign JL on Trigger (b2) shifted site prefixes 'Loss of '
+    row_c6_b2 = _make_sai2_row('chr6', 3000, 'A', 'G', '+', summary='0.42', overrides={
+        68: '0.42', 71: '0.50', 74: '0.08', 77: str(1101 - 3000), 80: '-18',  # shifted Ex2 3'ss (+17 bp) JL
+    })
+    res_c6_b2 = md_utilities.find_spliceai2_alt_transcripts(
+        row_c6_b2, 3000, 'A', 'G', '+', alt_tx_curr, {'NM_000600.1': alt_tx_cas},
+        current_transcript='NM_000601.1'
+    )
+    assert len(res_c6_b2) == 1
+    assert "Loss of Exon 2 3'ss shift (+17 bp, frameshift; JL -0.42)" in res_c6_b2[0]['summary']
+
+    # Intra-insertion 1D DG >= 0.25 must stay excluded
+    row_c6_ins = _make_sai2_row('chr6', 3100, 'G', 'GGT', '+', summary='0.50', overrides={
+        5: '0.50', 8: '0.0', 11: '0.50', 14: '0',
+    })
+    assert md_utilities.find_spliceai2_alt_transcripts(
+        row_c6_ins, 3100, 'G', 'GGT', '+', alt_tx_curr, {'NM_000600.1': alt_tx_cas},
+        current_transcript='NM_000601.1'
+    ) == []
 
 ## Deprecated - function managed by missense_visual API, not used in MobiDetails anymore
 

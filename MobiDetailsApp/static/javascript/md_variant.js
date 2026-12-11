@@ -2609,12 +2609,34 @@ function build_sai2_coord_map(data) {
   };
 }
 
+function get_sai2_auto_range(data, coord_map, is_comp) {
+  if (is_comp && data.coreRegion && data.coreRegion.length === 2) {
+    var u_lo = coord_map.g_to_u(data.coreRegion[0]);
+    var u_hi = coord_map.g_to_u(data.coreRegion[1]);
+    if (u_hi < u_lo) {
+      var tmp_u = u_lo;
+      u_lo = u_hi;
+      u_hi = tmp_u;
+    }
+    var u_pad = Math.max(40, (u_hi - u_lo) * 0.05);
+    var lo_u = Math.max(0, u_lo - u_pad);
+    var hi_u = Math.min(coord_map.u_total, u_hi + u_pad);
+    if (hi_u <= lo_u) {
+      lo_u = 0;
+      hi_u = coord_map.u_total;
+    }
+    return [coord_map.u_to_g(lo_u), coord_map.u_to_g(hi_u)];
+  }
+  return [data.autoRegion[0], data.autoRegion[1]];
+}
+
 function init_spliceai2_visual(data) {
   if (sai2_state && sai2_state.seq_fetch_timer) {
     clearTimeout(sai2_state.seq_fetch_timer);
   }
   var prev_epoch = sai2_state ? (sai2_state.seq_epoch || 0) : 0;
   var coord_map = build_sai2_coord_map(data);
+  var init_range = get_sai2_auto_range(data, coord_map, is_sai2_compressed());
   var seq_url_val = (typeof sai2_seq_url !== 'undefined' && sai2_seq_url) ? sai2_seq_url : '';
   var csrf_val = (typeof sai2_csrf_token !== 'undefined' && sai2_csrf_token) ? sai2_csrf_token : '';
   var seq_chrom_val = String(data.chrom || '').replace(/^chr/i, '').replace(/^MT$/i, 'M');
@@ -2626,8 +2648,9 @@ function init_spliceai2_visual(data) {
     filter_oid: 'all',
     hover_oid: null,
     hover_el: null,
-    view_min: data.autoRegion[0],
-    view_max: data.autoRegion[1],
+    view_min: init_range[0],
+    view_max: init_range[1],
+    is_auto_view: true,
     dragging: false,
     drag_is_compressed: true,
     drag_start_x: 0,
@@ -2689,6 +2712,11 @@ function init_spliceai2_visual(data) {
   if (scale_select) {
     scale_select.addEventListener('change', function() {
       clear_sai2_hover();
+      if (sai2_state && sai2_state.is_auto_view) {
+        var auto_rng = get_sai2_auto_range(sai2_state.data, sai2_state.coord_map, is_sai2_compressed());
+        sai2_state.view_min = auto_rng[0];
+        sai2_state.view_max = auto_rng[1];
+      }
       render_spliceai2_sashimi();
     });
   }
@@ -2732,6 +2760,7 @@ function init_spliceai2_visual(data) {
       clear_sai2_hover();
       var is_comp = is_sai2_compressed();
       var cm = sai2_state.coord_map;
+      sai2_state.is_auto_view = false;
       sai2_state.dragging = true;
       sai2_state.drag_is_compressed = is_comp;
       sai2_state.drag_start_x = ev.clientX;
@@ -2830,6 +2859,7 @@ function zoom_spliceai2_plot(factor, anchor_frac) {
     return;
   }
   clear_sai2_hover();
+  sai2_state.is_auto_view = false;
   var data = sai2_state.data;
   var cm = sai2_state.coord_map;
   var is_comp = is_sai2_compressed();
@@ -2877,6 +2907,7 @@ function zoom_spliceai2_base() {
     return;
   }
   clear_sai2_hover();
+  sai2_state.is_auto_view = false;
   var data = sai2_state.data;
   var cm = sai2_state.coord_map;
   var ref_len = Math.max(1, (data.ref || '').length);
@@ -2892,8 +2923,10 @@ function reset_spliceai2_zoom() {
     return;
   }
   clear_sai2_hover();
-  sai2_state.view_min = sai2_state.data.autoRegion[0];
-  sai2_state.view_max = sai2_state.data.autoRegion[1];
+  var auto_rng = get_sai2_auto_range(sai2_state.data, sai2_state.coord_map, is_sai2_compressed());
+  sai2_state.view_min = auto_rng[0];
+  sai2_state.view_max = auto_rng[1];
+  sai2_state.is_auto_view = true;
   render_spliceai2_sashimi();
 }
 
@@ -2902,6 +2935,7 @@ function full_spliceai2_zoom() {
     return;
   }
   clear_sai2_hover();
+  sai2_state.is_auto_view = false;
   sai2_state.view_min = sai2_state.data.fullRegion[0];
   sai2_state.view_max = sai2_state.data.fullRegion[1];
   render_spliceai2_sashimi();
@@ -3106,8 +3140,9 @@ function render_spliceai2_sashimi() {
   if (data.pos >= g_min && data.pos <= g_max) {
     var var_x = x_of(data.pos);
     svg_parts.push('<g clip-path="url(#sai2_plot_clip)"><line x1="' + var_x.toFixed(1) + '" y1="20" x2="' + var_x.toFixed(1) + '" y2="320" stroke="#c53030" stroke-width="1" stroke-dasharray="3,3" stroke-opacity="0.65"/></g>');
-    var label_x = Math.max(x_left + 55, Math.min(x_right - 165, var_x));
-    svg_parts.push('<text x="' + label_x.toFixed(1) + '" y="14" text-anchor="middle" font-family="Verdana,sans-serif" font-size="11" font-weight="700" fill="#c53030">' + sai2_esc_html(data.cName) + '</text>');
+    var est_half_w = Math.min(120, Math.max(26, String(data.cName || '').length * 2.7));
+    var label_x = Math.max(x_left + est_half_w, Math.min(x_right - 135 - est_half_w, var_x));
+    svg_parts.push('<text x="' + label_x.toFixed(1) + '" y="14" text-anchor="middle" font-family="Arial,sans-serif" font-size="9.5" fill="#991b1b">' + sai2_esc_html(data.cName) + '</text>');
   }
 
   var orient_txt = x_of.flipped ? "5' \u2192 3' (\u2212 strand reversed)" : ('GRCh38 (' + data.strand + ' strand)');
@@ -3241,10 +3276,10 @@ function render_spliceai2_sashimi() {
         var use_right = x_of.flipped ? !is_g_end : is_g_end;
         return { x: use_right ? (box.pxR - inset) : (box.pxL + inset), y: box.yTop };
       }
-      // 1) prefer extension box owned by this exact outcome ID (distance <= 1 bp)
+      // 1) prefer extension box owned by this exact outcome ID (supports merged comma-joined oids, distance <= 1 bp)
       if (j_oid) {
         for (var a = 0; a < ext_boxes.length; a++) {
-          if (ext_boxes[a].oid === j_oid && (Math.abs(g_pos - ext_boxes[a].gStart) <= 1 || Math.abs(g_pos - ext_boxes[a].gEnd) <= 1)) {
+          if (ext_boxes[a].oid && ext_boxes[a].oid.split(',').indexOf(j_oid) !== -1 && (Math.abs(g_pos - ext_boxes[a].gStart) <= 1 || Math.abs(g_pos - ext_boxes[a].gEnd) <= 1)) {
             return snap_box(ext_boxes[a]);
           }
         }
