@@ -2348,8 +2348,9 @@ function download_spliceai2_svg() {
   }
   var clone = svg.cloneNode(true);
   clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+  clone.setAttribute('viewBox', '0 0 980 370');
   clone.setAttribute('width', '980');
-  clone.setAttribute('height', '356');
+  clone.setAttribute('height', '370');
   clone.removeAttribute('style');
 
   // prepend a crisp white background so standalone viewers do not render transparency as dark
@@ -2357,9 +2358,20 @@ function download_spliceai2_svg() {
   bg_rect.setAttribute('x', '0');
   bg_rect.setAttribute('y', '0');
   bg_rect.setAttribute('width', '980');
-  bg_rect.setAttribute('height', '356');
+  bg_rect.setAttribute('height', '370');
   bg_rect.setAttribute('fill', '#ffffff');
   clone.insertBefore(bg_rect, clone.firstChild);
+
+  // append subtle watermark only on exported SVG files
+  var wm_text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+  wm_text.setAttribute('x', '956');
+  wm_text.setAttribute('y', '363');
+  wm_text.setAttribute('text-anchor', 'end');
+  wm_text.setAttribute('font-family', 'Arial,sans-serif');
+  wm_text.setAttribute('font-size', '9.5');
+  wm_text.setAttribute('fill', '#94a3b8');
+  wm_text.textContent = 'MobiDetails - SpliceAI2 Visual';
+  clone.appendChild(wm_text);
 
   var serializer = new XMLSerializer();
   var svg_str = '<?xml version="1.0" encoding="UTF-8"?>\n' + serializer.serializeToString(clone);
