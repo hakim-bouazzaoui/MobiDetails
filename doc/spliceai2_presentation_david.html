@@ -1,0 +1,2921 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SpliceAI2 &amp; SpliceAI2-visual - Presentation technique pour David Baux (MobiDetails)</title>
+<style>
+  :root {
+    --md-blue: #337AB7;
+    --md-blue-dark: #2b6cb0;
+    --md-blue-accent: #2196F3;
+    --md-blue-soft: #eef5fc;
+    --md-bg: #f4f6f8;
+    --md-surface: #ffffff;
+    --md-border: #d0d7de;
+    --md-border-light: #e5eaf0;
+    --md-text: #1f2937;
+    --md-muted: #57606a;
+    --md-code-bg: #f8fafc;
+    --w3-sand-bg: #fdf5e6;
+    --w3-sand-bar: #d97706;
+    --w3-red-bg: #ffecec;
+    --w3-red-bar: #c53030;
+    --w3-green-bg: #ebfaee;
+    --w3-green-bar: #15803d;
+    --w3-blue-bg: #edf5fd;
+    --w3-blue-bar: #337AB7;
+    --sidebar-w: 270px;
+    --topbar-h: 54px;
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    margin: 0;
+    padding: 0;
+    font-family: Verdana, "Segoe UI", Arial, sans-serif;
+    font-size: 13.5px;
+    line-height: 1.62;
+    color: var(--md-text);
+    background: var(--md-bg);
+  }
+
+  code, pre, .mono {
+    font-family: Consolas, "Liberation Mono", Menlo, Monaco, monospace;
+  }
+
+  code {
+    background: #eef2f6;
+    color: #0f3a61;
+    padding: 1px 5px;
+    border-radius: 3px;
+    font-size: 12.2px;
+  }
+
+  /* Top sticky bar */
+  .topbar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: var(--topbar-h);
+    background: var(--md-surface);
+    border-bottom: 2px solid var(--md-blue);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 18px;
+    z-index: 1000;
+    gap: 12px;
+  }
+
+  .topbar-brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .topbar-badge {
+    background: var(--md-blue);
+    color: #fff;
+    font-weight: 700;
+    font-size: 11.5px;
+    padding: 3px 8px;
+    border-radius: 3px;
+    letter-spacing: 0.3px;
+    white-space: nowrap;
+  }
+
+  .topbar-title {
+    font-size: 14px;
+    font-weight: 700;
+    color: #102a43;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .topbar-sub {
+    font-size: 11.5px;
+    color: var(--md-muted);
+    white-space: nowrap;
+  }
+
+  .topbar-controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+
+  .mode-group {
+    display: inline-flex;
+    border: 1px solid var(--md-border);
+    border-radius: 4px;
+    overflow: hidden;
+    background: var(--md-bg);
+  }
+
+  .mode-btn {
+    border: none;
+    background: transparent;
+    padding: 5px 11px;
+    font-family: inherit;
+    font-size: 12px;
+    color: var(--md-text);
+    cursor: pointer;
+    font-weight: 600;
+  }
+
+  .mode-btn.active {
+    background: var(--md-blue);
+    color: #ffffff;
+  }
+
+  .slide-nav {
+    display: none;
+    align-items: center;
+    gap: 6px;
+  }
+
+  body.slide-mode .slide-nav {
+    display: inline-flex;
+  }
+
+  .nav-btn {
+    border: 1px solid var(--md-border);
+    background: var(--md-surface);
+    color: var(--md-text);
+    padding: 4px 10px;
+    border-radius: 4px;
+    cursor: pointer;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  .nav-btn:hover:not(:disabled) {
+    border-color: var(--md-blue);
+    color: var(--md-blue);
+  }
+
+  .nav-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .slide-counter {
+    font-size: 12px;
+    color: var(--md-muted);
+    min-width: 44px;
+    text-align: center;
+    font-weight: 700;
+  }
+
+  /* Layout */
+  .layout {
+    display: flex;
+    padding-top: var(--topbar-h);
+    min-height: 100vh;
+  }
+
+  /* Sticky left sidebar inspired by MobiDetails #smart_menu */
+  .sidebar {
+    position: fixed;
+    top: var(--topbar-h);
+    left: 0;
+    bottom: 0;
+    width: var(--sidebar-w);
+    background: var(--md-surface);
+    border-right: 1px solid var(--md-border);
+    overflow-y: auto;
+    padding: 16px 12px 24px 12px;
+    z-index: 900;
+  }
+
+  .sidebar-heading {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    color: var(--md-muted);
+    padding: 0 8px 8px 8px;
+    border-bottom: 1px solid var(--md-border-light);
+    margin-bottom: 10px;
+  }
+
+  .toc-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .toc-item {
+    margin-bottom: 4px;
+  }
+
+  .toc-link {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    text-decoration: none;
+    color: var(--md-text);
+    padding: 7px 9px;
+    border-radius: 4px;
+    border-left: 3px solid transparent;
+    font-size: 12.2px;
+    line-height: 1.38;
+  }
+
+  .toc-link:hover {
+    background: var(--md-blue-soft);
+    color: var(--md-blue-dark);
+  }
+
+  .toc-link.active {
+    background: var(--md-blue-soft);
+    border-left-color: var(--md-blue);
+    color: var(--md-blue-dark);
+    font-weight: 700;
+  }
+
+  .toc-num {
+    display: inline-block;
+    min-width: 20px;
+    height: 20px;
+    line-height: 20px;
+    text-align: center;
+    border-radius: 3px;
+    background: #e5eef7;
+    color: var(--md-blue-dark);
+    font-size: 11px;
+    font-weight: 700;
+    flex-shrink: 0;
+  }
+
+  .toc-link.active .toc-num {
+    background: var(--md-blue);
+    color: #fff;
+  }
+
+  .sidebar-meta {
+    margin-top: 18px;
+    padding: 10px;
+    background: var(--md-bg);
+    border: 1px solid var(--md-border-light);
+    border-radius: 4px;
+    font-size: 11.5px;
+    color: var(--md-muted);
+  }
+
+  .sidebar-meta strong {
+    color: var(--md-text);
+  }
+
+  .sidebar-meta div {
+    margin-bottom: 4px;
+  }
+
+  /* Main content area */
+  .main {
+    margin-left: var(--sidebar-w);
+    flex: 1;
+    padding: 22px 28px 60px 28px;
+    max-width: calc(100% - var(--sidebar-w));
+  }
+
+  .content-wrap {
+    max-width: 1120px;
+    margin: 0 auto;
+  }
+
+  /* Section cards */
+  .doc-section {
+    background: var(--md-surface);
+    border: 1px solid var(--md-border);
+    border-radius: 6px;
+    padding: 24px 28px;
+    margin-bottom: 24px;
+    scroll-margin-top: calc(var(--topbar-h) + 14px);
+  }
+
+  body.slide-mode .doc-section {
+    display: none;
+    margin-bottom: 12px;
+  }
+
+  body.slide-mode .doc-section.slide-active {
+    display: block;
+  }
+
+  .sec-header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    border-bottom: 2px solid var(--md-blue);
+    padding-bottom: 8px;
+    margin-bottom: 18px;
+  }
+
+  .sec-kicker {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    color: var(--md-blue);
+    display: block;
+    margin-bottom: 2px;
+  }
+
+  .sec-title {
+    margin: 0;
+    font-size: 20px;
+    color: #102a43;
+    line-height: 1.3;
+  }
+
+  .sec-files {
+    font-size: 11.5px;
+    color: var(--md-muted);
+    font-family: Consolas, monospace;
+  }
+
+  h3 {
+    font-size: 15px;
+    color: var(--md-blue-dark);
+    margin: 20px 0 8px 0;
+    border-left: 3px solid var(--md-blue-accent);
+    padding-left: 9px;
+  }
+
+  h4 {
+    font-size: 13.5px;
+    color: #102a43;
+    margin: 14px 0 6px 0;
+  }
+
+  p {
+    margin: 0 0 10px 0;
+  }
+
+  ul, ol {
+    margin: 6px 0 12px 0;
+    padding-left: 22px;
+  }
+
+  li {
+    margin-bottom: 5px;
+  }
+
+  /* W3.CSS-inspired callouts */
+  .callout {
+    padding: 12px 15px;
+    border-left: 5px solid var(--w3-blue-bar);
+    background: var(--w3-blue-bg);
+    border-radius: 0 4px 4px 0;
+    margin: 14px 0;
+  }
+
+  .callout-red {
+    border-left-color: var(--w3-red-bar);
+    background: var(--w3-red-bg);
+  }
+
+  .callout-sand {
+    border-left-color: var(--w3-sand-bar);
+    background: var(--w3-sand-bg);
+  }
+
+  .callout-green {
+    border-left-color: var(--w3-green-bar);
+    background: var(--w3-green-bg);
+  }
+
+  .callout-title {
+    font-weight: 700;
+    margin-bottom: 5px;
+    color: #102a43;
+  }
+
+  .callout-red .callout-title { color: #9b1c1c; }
+  .callout-sand .callout-title { color: #92400e; }
+  .callout-green .callout-title { color: #166534; }
+
+  /* Grid & KPI cards */
+  .grid-4 {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+    margin: 14px 0;
+  }
+
+  .grid-3 {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+    margin: 14px 0;
+  }
+
+  .grid-2 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+    margin: 14px 0;
+  }
+
+  .card {
+    background: var(--md-bg);
+    border: 1px solid var(--md-border);
+    border-radius: 5px;
+    padding: 12px 14px;
+  }
+
+  .card-white {
+    background: var(--md-surface);
+  }
+
+  .card-title {
+    font-weight: 700;
+    font-size: 12.8px;
+    color: var(--md-blue-dark);
+    margin-bottom: 6px;
+  }
+
+  .kpi-num {
+    font-size: 20px;
+    font-weight: 700;
+    color: #102a43;
+    margin-bottom: 3px;
+  }
+
+  /* Badges */
+  .badge {
+    display: inline-block;
+    padding: 1px 7px;
+    border-radius: 3px;
+    font-size: 11px;
+    font-weight: 700;
+    vertical-align: middle;
+  }
+
+  .b-blue { background: #dbeafe; color: #1e40af; }
+  .b-green { background: #dcfce7; color: #166534; }
+  .b-amber { background: #fef3c7; color: #92400e; }
+  .b-orange { background: #ffedd5; color: #9a3412; }
+  .b-red { background: #fee2e2; color: #991b1b; }
+  .b-grey { background: #e2e8f0; color: #334155; }
+
+  /* Tables */
+  .table-wrap {
+    overflow-x: auto;
+    margin: 12px 0;
+  }
+
+  table.md-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12.4px;
+    background: var(--md-surface);
+  }
+
+  table.md-table th,
+  table.md-table td {
+    border: 1px solid var(--md-border);
+    padding: 7px 9px;
+    text-align: left;
+    vertical-align: top;
+  }
+
+  table.md-table th {
+    background: #eef3f8;
+    color: #102a43;
+    font-weight: 700;
+  }
+
+  table.md-table tr:nth-child(even) td {
+    background: #fafbfc;
+  }
+
+  /* Collapsible / Copyable Code Snippets */
+  .code-box {
+    border: 1px solid var(--md-border);
+    border-radius: 5px;
+    margin: 12px 0;
+    background: var(--md-surface);
+    overflow: hidden;
+  }
+
+  .code-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    background: #edf2f7;
+    padding: 6px 11px;
+    border-bottom: 1px solid var(--md-border);
+    font-size: 11.8px;
+  }
+
+  .code-loc {
+    font-family: Consolas, monospace;
+    font-weight: 700;
+    color: #1e3a5f;
+    word-break: break-all;
+  }
+
+  .code-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  .code-btn {
+    border: 1px solid #b8c4d0;
+    background: #ffffff;
+    color: #1f2937;
+    padding: 2px 8px;
+    border-radius: 3px;
+    font-size: 11px;
+    cursor: pointer;
+    font-family: inherit;
+    font-weight: 600;
+  }
+
+  .code-btn:hover {
+    border-color: var(--md-blue);
+    color: var(--md-blue);
+  }
+
+  .code-body {
+    margin: 0;
+    padding: 11px 13px;
+    background: var(--md-code-bg);
+    overflow-x: auto;
+    font-size: 12px;
+    line-height: 1.48;
+    color: #0f172a;
+    tab-size: 4;
+  }
+
+  .code-box.collapsed .code-body {
+    display: none;
+  }
+
+  .code-box.collapsed .code-head {
+    border-bottom: none;
+  }
+
+  /* SVG figure frame */
+  .fig-frame {
+    border: 1px solid var(--md-border);
+    border-radius: 5px;
+    background: #ffffff;
+    padding: 12px;
+    margin: 12px 0;
+    overflow-x: auto;
+  }
+
+  .fig-caption {
+    font-size: 11.8px;
+    color: var(--md-muted);
+    margin-top: 8px;
+    border-top: 1px solid var(--md-border-light);
+    padding-top: 6px;
+  }
+
+  /* Interactive 84-column explorer */
+  .tsv-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 12px 0;
+  }
+
+  .tsv-block-btn {
+    border: 1px solid var(--md-border);
+    background: var(--md-surface);
+    border-radius: 4px;
+    padding: 7px 10px;
+    cursor: pointer;
+    text-align: left;
+    font-family: inherit;
+    font-size: 11.8px;
+    flex: 1 1 110px;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+  }
+
+  .tsv-block-btn:hover {
+    border-color: var(--md-blue);
+    background: #f8fbff;
+  }
+
+  .tsv-block-btn.active {
+    border: 2px solid var(--md-blue);
+    background: var(--md-blue-soft);
+  }
+
+  .tsv-block-name {
+    font-weight: 700;
+    color: #102a43;
+    display: block;
+  }
+
+  .tsv-block-range {
+    font-family: Consolas, monospace;
+    font-size: 11px;
+    color: var(--md-muted);
+  }
+
+  .tsv-detail-panel {
+    border: 1px solid var(--md-border);
+    border-radius: 5px;
+    background: #fafcfd;
+    padding: 14px 16px;
+    margin-top: 10px;
+  }
+
+  /* Interactive Tabs (Section 3 rules & Section 5 strand demo) */
+  .tab-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    border-bottom: 1px solid var(--md-border);
+    padding-bottom: 8px;
+    margin: 12px 0;
+  }
+
+  .tab-btn {
+    border: 1px solid var(--md-border);
+    background: var(--md-bg);
+    color: var(--md-text);
+    padding: 6px 11px;
+    border-radius: 4px;
+    cursor: pointer;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  .tab-btn:hover {
+    border-color: var(--md-blue);
+    color: var(--md-blue-dark);
+  }
+
+  .tab-btn.active {
+    background: var(--md-blue);
+    border-color: var(--md-blue);
+    color: #ffffff;
+  }
+
+  .tab-pane {
+    display: none;
+  }
+
+  .tab-pane.active {
+    display: block;
+  }
+
+  /* Interactive nucleotide demo */
+  .nt-strip {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 2px;
+    overflow-x: auto;
+    padding: 10px 6px;
+    background: #ffffff;
+    border: 1px solid var(--md-border);
+    border-radius: 4px;
+    margin: 8px 0;
+  }
+
+  .nt-cell {
+    min-width: 34px;
+    text-align: center;
+    padding: 4px 2px;
+    border-radius: 3px;
+    border: 1px solid #e2e8f0;
+    font-family: Consolas, monospace;
+  }
+
+  .nt-pos {
+    font-size: 9.5px;
+    color: #64748b;
+    display: block;
+  }
+
+  .nt-base {
+    font-size: 15px;
+    font-weight: 700;
+    display: block;
+    line-height: 1.3;
+  }
+
+  .nt-tag {
+    font-size: 9.5px;
+    display: block;
+    color: #334155;
+  }
+
+  .nt-A { color: #009600; }
+  .nt-C { color: #0000cc; }
+  .nt-G { color: #d17105; }
+  .nt-T { color: #cc0000; }
+  .nt-motif { background: #fef9c3; border-color: #eab308; }
+  .nt-var { background: #fee2e2; border-color: #c53030; }
+  .nt-del { background: #fee2e2; border-color: #c53030; text-decoration: line-through; }
+
+  .score-swatch {
+    display: inline-block;
+    width: 11px;
+    height: 11px;
+    border-radius: 2px;
+    vertical-align: middle;
+    margin-right: 4px;
+  }
+
+  .slide-footer-nav {
+    display: none;
+    justify-content: space-between;
+    align-items: center;
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px solid var(--md-border);
+  }
+
+  body.slide-mode .slide-footer-nav {
+    display: flex;
+  }
+
+  @media (max-width: 980px) {
+    .sidebar {
+      position: static;
+      width: 100%;
+      border-right: none;
+      border-bottom: 1px solid var(--md-border);
+      padding: 12px 16px;
+    }
+    .layout {
+      flex-direction: column;
+    }
+    .main {
+      margin-left: 0;
+      max-width: 100%;
+      padding: 16px;
+    }
+    .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .grid-3 { grid-template-columns: 1fr; }
+    .grid-2 { grid-template-columns: 1fr; }
+    .topbar-sub { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-brand">
+    <span class="topbar-badge">MobiDetails</span>
+    <span class="topbar-title">SpliceAI2 &amp; SpliceAI2-visual - Guide de relecture technique</span>
+    <span class="topbar-sub">Destinataire : David Baux | Branche <code>spliceai2-visual</code></span>
+  </div>
+  <div class="topbar-controls">
+    <div class="mode-group" role="group" aria-label="Mode de lecture">
+      <button type="button" class="mode-btn active" id="btn_mode_scroll" onclick="setReadingMode('scroll')">Vue continue</button>
+      <button type="button" class="mode-btn" id="btn_mode_slide" onclick="setReadingMode('slide')">Mode diapositive</button>
+    </div>
+    <div class="slide-nav" id="topbar_slide_nav">
+      <button type="button" class="nav-btn" id="btn_prev_top" onclick="stepSlide(-1)">&larr; Prec.</button>
+      <span class="slide-counter" id="slide_counter">1 / 7</span>
+      <button type="button" class="nav-btn" id="btn_next_top" onclick="stepSlide(1)">Suiv. &rarr;</button>
+    </div>
+  </div>
+</header>
+
+<div class="layout">
+  <aside class="sidebar" aria-label="Sommaire">
+    <div class="sidebar-heading">Plan de la presentation</div>
+    <ul class="toc-list" id="toc_list">
+      <li class="toc-item"><a href="#sec-0" class="toc-link active" data-sec="0"><span class="toc-num">0</span><span>Vue d'ensemble &amp; Invariants</span></a></li>
+      <li class="toc-item"><a href="#sec-1" class="toc-link" data-sec="1"><span class="toc-num">1</span><span>TSV 84 colonnes, tabix, brins &amp; antisens</span></a></li>
+      <li class="toc-item"><a href="#sec-2" class="toc-link" data-sec="2"><span class="toc-num">2</span><span>Filtrage nulles &amp; decodage 1D/2D</span></a></li>
+      <li class="toc-item"><a href="#sec-3" class="toc-link" data-sec="3"><span class="toc-num">3</span><span>Regles exons RefSeq &amp; alertes anti-bruit</span></a></li>
+      <li class="toc-item"><a href="#sec-4" class="toc-link" data-sec="4"><span class="toc-num">4</span><span>Tableaux vs Graphique (100% factuel)</span></a></li>
+      <li class="toc-item"><a href="#sec-5" class="toc-link" data-sec="5"><span class="toc-num">5</span><span>Moteur JS Sashimi &amp; piste A C G T</span></a></li>
+      <li class="toc-item"><a href="#sec-6" class="toc-link" data-sec="6"><span class="toc-num">6</span><span>Relecture diffs, tests (38/38) &amp; PR</span></a></li>
+    </ul>
+
+    <div class="sidebar-meta">
+      <div><strong>Base upstream :</strong> <code>d38ec39</code> (master)</div>
+      <div><strong>HEAD revu :</strong> <code>6329a0c</code></div>
+      <div><strong>Tests dedies :</strong> 38 / 38 autonomes</div>
+      <div><strong>Deps ajoutees :</strong> 0 Python / 0 JS</div>
+      <div><strong>Raccourcis (diapo) :</strong> &larr; / &rarr;</div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <div class="content-wrap">
+
+      <!-- ================================================================ -->
+      <!-- SECTION 0: VUE D'ENSEMBLE & INVARIANTS                           -->
+      <!-- ================================================================ -->
+      <section class="doc-section slide-active" id="sec-0" data-slide="0">
+        <div class="sec-header">
+          <div>
+            <span class="sec-kicker">Section 0</span>
+            <h2 class="sec-title">Vue d'ensemble du pipeline &amp; Invariants MobiDetails</h2>
+          </div>
+          <span class="sec-files">api.py | md_utilities.py | ajax.py | variant.html | md_variant.js</span>
+        </div>
+
+        <p>
+          Cette presentation decrit de bout en bout l'integration de <strong>SpliceAI2</strong> et du visualiseur interactif <strong>SpliceAI2-visual</strong> dans MobiDetails : comment une ligne tabix de 84 colonnes est lue, decodage des blocs 1D/2D, projection geometrique sur les exons RefSeq, filtrage anti-bruit des alertes cliniques, et rendu vectoriel SVG natif avec piste nucleotidique <code>A C G T</code> a la demande.
+        </p>
+
+        <div class="fig-frame">
+          <svg viewBox="0 0 960 250" width="100%" style="display:block;max-height:260px;" aria-label="Architecture bout en bout SpliceAI2 dans MobiDetails">
+            <defs>
+              <marker id="arr-b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#337AB7"></path>
+              </marker>
+              <marker id="arr-g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#15803d"></path>
+              </marker>
+            </defs>
+
+            <!-- Col 1: Resources -->
+            <rect x="10" y="14" width="205" height="222" rx="5" fill="#f8fafc" stroke="#cbd5e1"></rect>
+            <text x="112" y="34" text-anchor="middle" font-size="11.5" font-weight="700" fill="#102a43">1. Ressources locales (/data)</text>
+
+            <rect x="22" y="46" width="181" height="42" rx="4" fill="#ffffff" stroke="#337AB7"></rect>
+            <text x="112" y="63" text-anchor="middle" font-size="10.5" font-weight="700" fill="#2b6cb0">TSV 84 cols (.tsv.bgz + .tbi)</text>
+            <text x="112" y="79" text-anchor="middle" font-size="9.5" fill="#475569">snv/ + indel/ + snv BED couvert</text>
+
+            <rect x="22" y="96" width="181" height="36" rx="4" fill="#ffffff" stroke="#64748b"></rect>
+            <text x="112" y="112" text-anchor="middle" font-size="10.5" font-weight="700" fill="#1e293b">VariantValidator/{GENE}.json</text>
+            <text x="112" y="125" text-anchor="middle" font-size="9.5" fill="#475569">1 seul open() : NM courant + alt NM</text>
+
+            <rect x="22" y="140" width="181" height="36" rx="4" fill="#ffffff" stroke="#64748b"></rect>
+            <text x="112" y="156" text-anchor="middle" font-size="10.5" font-weight="700" fill="#1e293b">protein_coding_genes.tsv</text>
+            <text x="112" y="169" text-anchor="middle" font-size="9.5" fill="#475569">Cache paresseux (mtime) - ENSG</text>
+
+            <rect x="22" y="184" width="181" height="40" rx="4" fill="#ebfaee" stroke="#15803d"></rect>
+            <text x="112" y="201" text-anchor="middle" font-size="10.5" font-weight="700" fill="#166534">hg38.2bit (twobitreader)</text>
+            <text x="112" y="215" text-anchor="middle" font-size="9.5" fill="#166534">Option B : tranches &lt;= 600 bp</text>
+
+            <!-- Col 2: Backend Python -->
+            <rect x="255" y="14" width="235" height="222" rx="5" fill="#eef5fc" stroke="#93c5fd"></rect>
+            <text x="372" y="34" text-anchor="middle" font-size="11.5" font-weight="700" fill="#1e3a5f">2. Backend Python 3.6.8</text>
+
+            <rect x="268" y="46" width="209" height="44" rx="4" fill="#ffffff" stroke="#337AB7"></rect>
+            <text x="372" y="62" text-anchor="middle" font-size="10.5" font-weight="700" fill="#1e3a5f">api.py + get_value_from_tabix_file</text>
+            <text x="372" y="78" text-anchor="middle" font-size="9.5" fill="#475569">Brin exact + capture _sai2_antisense</text>
+
+            <rect x="268" y="98" width="209" height="44" rx="4" fill="#ffffff" stroke="#337AB7"></rect>
+            <text x="372" y="114" text-anchor="middle" font-size="10.5" font-weight="700" fill="#1e3a5f">parse_spliceai2_record()</text>
+            <text x="372" y="130" text-anchor="middle" font-size="9.5" fill="#475569">Decodage 1D/2D + regles exons RefSeq</text>
+
+            <rect x="268" y="150" width="209" height="32" rx="4" fill="#ffffff" stroke="#d97706"></rect>
+            <text x="372" y="170" text-anchor="middle" font-size="10" font-weight="700" fill="#92400e">Alertes antisens + autres NM_ (&gt;=0.25)</text>
+
+            <rect x="268" y="190" width="209" height="34" rx="4" fill="#ebfaee" stroke="#15803d"></rect>
+            <text x="372" y="205" text-anchor="middle" font-size="10.5" font-weight="700" fill="#166534">ajax.py : POST /spliceai2_seq</text>
+            <text x="372" y="218" text-anchor="middle" font-size="9.5" fill="#166534">CSRF, regex stricte, zero PostgreSQL</text>
+
+            <!-- Col 3: Data contract -->
+            <rect x="530" y="14" width="175" height="164" rx="5" fill="#f8fafc" stroke="#cbd5e1"></rect>
+            <text x="617" y="34" text-anchor="middle" font-size="11.5" font-weight="700" fill="#102a43">3. Contrats JSON</text>
+
+            <rect x="541" y="46" width="153" height="34" rx="4" fill="#ffffff" stroke="#15803d"></rect>
+            <text x="617" y="61" text-anchor="middle" font-size="10" font-weight="700" fill="#166534">external_data (intact)</text>
+            <text x="617" y="73" text-anchor="middle" font-size="9.2" fill="#475569">spliceai2Summary seul</text>
+
+            <rect x="541" y="88" width="153" height="80" rx="4" fill="#ffffff" stroke="#337AB7"></rect>
+            <text x="617" y="103" text-anchor="middle" font-size="10" font-weight="700" fill="#2b6cb0">internal_data</text>
+            <text x="549" y="118" font-size="9" fill="#334155">- spliceai2SummaryColor</text>
+            <text x="549" y="130" font-size="9" fill="#334155">- spliceai2Top1D</text>
+            <text x="549" y="142" font-size="9" fill="#334155">- spliceai2Visual (plotData)</text>
+            <text x="549" y="154" font-size="9" fill="#334155">- spliceai2Antisense</text>
+            <text x="549" y="164" font-size="9" fill="#334155">- spliceai2AltTranscripts</text>
+
+            <!-- Col 4: Frontend -->
+            <rect x="742" y="14" width="208" height="222" rx="5" fill="#f8fafc" stroke="#cbd5e1"></rect>
+            <text x="846" y="34" text-anchor="middle" font-size="11.5" font-weight="700" fill="#102a43">4. Frontend (variant.html)</text>
+
+            <rect x="754" y="46" width="184" height="50" rx="4" fill="#ffffff" stroke="#337AB7"></rect>
+            <text x="846" y="62" text-anchor="middle" font-size="10.2" font-weight="700" fill="#102a43">Tableaux &amp; PDF export</text>
+            <text x="846" y="76" text-anchor="middle" font-size="9.2" fill="#475569">#splicing_table, #outcomes_table</text>
+            <text x="846" y="89" text-anchor="middle" font-size="9.2" fill="#475569">#spliceai2_full_table (toggle)</text>
+
+            <rect x="754" y="104" width="184" height="44" rx="4" fill="#fdf5e6" stroke="#d97706"></rect>
+            <text x="846" y="120" text-anchor="middle" font-size="10.2" font-weight="700" fill="#92400e">Alertes W3.CSS auto-echappees</text>
+            <text x="846" y="135" text-anchor="middle" font-size="9.2" fill="#78350f">Antisens (rouge) + Alt NM (sable)</text>
+
+            <rect x="754" y="156" width="184" height="68" rx="4" fill="#eef5fc" stroke="#2196F3"></rect>
+            <text x="846" y="172" text-anchor="middle" font-size="10.2" font-weight="700" fill="#1e3a5f">Sashimi SVG (#sai2_svg)</text>
+            <text x="846" y="186" text-anchor="middle" font-size="9.2" fill="#334155">Carte globale u(g), clipPath, pan 1:1</text>
+            <text x="846" y="199" text-anchor="middle" font-size="9.2" fill="#334155">Export SVG 980x400 + watermark</text>
+            <text x="846" y="213" text-anchor="middle" font-size="9.2" font-weight="700" fill="#166534">Piste A C G T (&gt;= 7.5 px/bp, cache 500 bp)</text>
+
+            <!-- Arrows -->
+            <line x1="215" y1="67" x2="265" y2="67" stroke="#337AB7" stroke-width="1.8" marker-end="url(#arr-b)"></line>
+            <line x1="215" y1="115" x2="265" y2="115" stroke="#337AB7" stroke-width="1.8" marker-end="url(#arr-b)"></line>
+            <line x1="215" y1="158" x2="265" y2="165" stroke="#337AB7" stroke-width="1.5" marker-end="url(#arr-b)"></line>
+            <line x1="215" y1="205" x2="265" y2="205" stroke="#15803d" stroke-width="1.8" marker-end="url(#arr-g)"></line>
+
+            <line x1="490" y1="100" x2="528" y2="100" stroke="#337AB7" stroke-width="1.8" marker-end="url(#arr-b)"></line>
+            <line x1="705" y1="100" x2="740" y2="100" stroke="#337AB7" stroke-width="1.8" marker-end="url(#arr-b)"></line>
+
+            <!-- AJAX live loop -->
+            <path d="M 754 209 L 480 209" fill="none" stroke="#15803d" stroke-width="1.8" stroke-dasharray="5,3" marker-end="url(#arr-g)"></path>
+            <text x="617" y="203" text-anchor="middle" font-size="9.5" font-weight="700" fill="#166534">AJAX POST a la demande (zoom &gt;= 7.5 px/bp)</text>
+          </svg>
+          <div class="fig-caption">
+            <strong>Figure 0.1 :</strong> Flux complet entre les fichiers locaux precalcules, le backend Flask/Python 3.6.8, les contrats JSON et les composants UI de la page variant.
+          </div>
+        </div>
+
+        <h3>Invariants strictement respectes (zero regression)</h3>
+        <div class="grid-4">
+          <div class="card">
+            <div class="kpi-num">0 dep</div>
+            <div class="card-title">Zero nouvelle dependance</div>
+            <div><code>requirements.txt</code> inchange (reutilise <code>tabix</code>, <code>twobitreader</code>, <code>Flask-WTF</code>, <code>PyYAML</code>, <code>psycopg2</code>). Frontend ES5 pur + W3.CSS + DataTables existant.</div>
+          </div>
+          <div class="card">
+            <div class="kpi-num">Py 3.6.8</div>
+            <div class="card-title">Compatibilite stricte</div>
+            <div>Verifiee via <code>ast.parse(..., feature_version=(3, 6))</code> : aucun operateur <code>:=</code>, aucune annotation PEP 604/585, formatage <code>.format()</code>.</div>
+          </div>
+          <div class="card">
+            <div class="kpi-num">API intacte</div>
+            <div class="card-title">Contrat external_data</div>
+            <div><code>external_data</code> ne porte que <code>spliceai2Summary</code>. Les 5 nouvelles structures vivent uniquement dans <code>internal_data['splicingPredictions']</code> (<code>api.py:512-516</code>).</div>
+          </div>
+          <div class="card">
+            <div class="kpi-num">Historique OK</div>
+            <div class="card-title">Outils existants preserves</div>
+            <div>Zero modification sur <code>SpliceAI-visual</code> v1.3 (bedGraph), IGV.js, AbSplice, ni sur les routes de creation (<code>api_variant_g_create</code>, <code>api_create_vcf_str</code>).</div>
+          </div>
+        </div>
+
+        <div class="callout callout-red">
+          <div class="callout-title">Point de vigilance bloquant avant production : 2 commits mddev-only a exclure</div>
+          <p>
+            La branche de developpement <code>spliceai2-visual</code> contient <strong>2 contournements specifiques aux permissions locales de la VM <code>mddev</code></strong> (fichiers en <code>chmod 700</code> appartenant a <code>mobidetails:mobidetails</code>). Ils doivent imperativement etre exclus lors de la creation de la PR vers <code>vidboda/MobiDetails@master</code> :
+          </p>
+          <ul>
+            <li><strong><code>0cd3b58</code></strong> - <code>MobiDetailsApp/md_utilities.py:6007-6009</code> (<code>check_position_in_bed</code>) : <code>except FileNotFoundError:</code> elargi en <code>except (FileNotFoundError, PermissionError):</code> pour contourner <code>hg38_EE.bed</code> illisible sur <code>mddev</code>.</li>
+            <li><strong><code>28ad8ee</code></strong> - <code>MobiDetailsApp/md_utilities.py:800-803</code> (<code>get_value_from_tabix_file</code>) : <code>tabix.open(tabix_file)</code> encadre d'un <code>try / except tabix.TabixError:</code> global pour contourner l'index <code>AlphaGenome</code> inaccessible sur <code>mddev</code>.</li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- ================================================================ -->
+      <!-- SECTION 1: LECTURE DU FICHIER SOURCE (84 COLONNES, TABIX, BRINS) -->
+      <!-- ================================================================ -->
+      <section class="doc-section" id="sec-1" data-slide="1">
+        <div class="sec-header">
+          <div>
+            <span class="sec-kicker">Section 1</span>
+            <h2 class="sec-title">Lecture du fichier source (84 colonnes, tabix, brins &amp; antisens)</h2>
+          </div>
+          <span class="sec-files">md_resources.yaml:508,1010,1081 | api.py:1679-1792 | md_utilities.py:850-863,993-1044</span>
+        </div>
+
+        <h3>1.1 Explorateur interactif du TSV SpliceAI2 (84 colonnes, index 0..83)</h3>
+        <p>
+          Cliquez sur n'importe quel bloc ci-dessous pour afficher les indices de colonnes exacts, la formule de positionnement et le decodage reel de la ligne GRCh38 de <strong><code>NM_000245.4(MET):c.3028+1G&gt;A</code></strong> (<code>chr7:116771990 G&gt;A</code>, brin <code>+</code>, Exon 14 = <code>116771849..116771989</code>, 141 bp) issue de <code>tests/test_md_utilities.py:1817-1867</code>.
+        </p>
+
+        <div class="tsv-bar" id="tsv_block_bar" role="tablist" aria-label="Blocs des 84 colonnes TSV SpliceAI2">
+          <button type="button" class="tsv-block-btn active" data-block="meta">
+            <span class="tsv-block-name">Metadonnees</span>
+            <span class="tsv-block-range">cols 0..4 (5 cols)</span>
+          </button>
+          <button type="button" class="tsv-block-btn" data-block="dg">
+            <span class="tsv-block-name">DG (Donor Gain)</span>
+            <span class="tsv-block-range">cols 5..16 (12 cols)</span>
+          </button>
+          <button type="button" class="tsv-block-btn" data-block="dl">
+            <span class="tsv-block-name">DL (Donor Loss)</span>
+            <span class="tsv-block-range">cols 17..28 (12 cols)</span>
+          </button>
+          <button type="button" class="tsv-block-btn" data-block="ag">
+            <span class="tsv-block-name">AG (Acceptor Gain)</span>
+            <span class="tsv-block-range">cols 29..40 (12 cols)</span>
+          </button>
+          <button type="button" class="tsv-block-btn" data-block="al">
+            <span class="tsv-block-name">AL (Acceptor Loss)</span>
+            <span class="tsv-block-range">cols 41..52 (12 cols)</span>
+          </button>
+          <button type="button" class="tsv-block-btn" data-block="jg">
+            <span class="tsv-block-name">JG (Junction Gain)</span>
+            <span class="tsv-block-range">cols 53..67 (15 cols)</span>
+          </button>
+          <button type="button" class="tsv-block-btn" data-block="jl">
+            <span class="tsv-block-name">JL (Junction Loss)</span>
+            <span class="tsv-block-range">cols 68..82 (15 cols)</span>
+          </button>
+          <button type="button" class="tsv-block-btn" data-block="summary">
+            <span class="tsv-block-name">Summary</span>
+            <span class="tsv-block-range">col 83 (1 col)</span>
+          </button>
+        </div>
+
+        <div class="tsv-detail-panel" id="tsv_detail_panel">
+          <!-- Populated dynamically by JS -->
+        </div>
+
+        <h3>1.2 Orchestration SNV vs Indel, fallback BED et capture antisens</h3>
+        <div class="grid-2">
+          <div class="card card-white">
+            <div class="card-title">Pourquoi interroger le TSV avant le BED ?</div>
+            <ul>
+              <li><code>api.py:1681-1692</code> choisit <code>snv/chr{chr}.filtered.tsv.bgz</code> si <code>dna_type == 'substitution'</code>, sinon <code>indel/chr{chr}.filtered.tsv.bgz</code>.</li>
+              <li>Un seul lookup tabix suffit quand le variant a un score non nul : le BED <code>snv/spliceai2_covered.bed.gz</code> n'est consulte qu'en cas de <code>'No match in SpliceAI2'</code> sur un SNV.</li>
+              <li><strong>SNV absent du TSV mais couvert dans le BED</strong> -&gt; <code>spliceai2Summary = 0.0</code>. <code>SpliceAI2Bed</code> (<code>md_utilities.py:850-863</code>) filtre par brin <code>rec[5] == strand</code> si BED6 (repli retro-compatible BED3 sinon).</li>
+              <li><strong>Indel absent du TSV</strong> -&gt; le dataset precalcule indel ne stocke que les scores non nuls ; impossible d'affirmer <code>0.0</code> -&gt; message explicite <code>'Indel not present in SpliceAI2 precomputed non-zero dataset'</code>.</li>
+            </ul>
+          </div>
+          <div class="card card-white">
+            <div class="card-title">Filtrage brin &amp; garde-fou position exacte</div>
+            <ul>
+              <li><code>api.py:1685-1687</code> copie <code>spliceai2_vf = dict(variant_features)</code> avant d'y ajouter <code>'strand'</code> afin de ne jamais muter <code>variant_features</code> pour les predicteurs aval.</li>
+              <li><code>md_utilities.py:995</code> verifie <code>record[1] != str(var['pos'])</code> : indispensable sur les fichiers indels indexes par intervalle ou tabix renvoie aussi les indels voisins chevauchant <code>pos</code>.</li>
+              <li>En presence de genes chevauchants sur les deux brins (ex. <em>MUTYH</em> <code>-</code> / <em>TOE1</em> <code>+</code>), SpliceAI2 emet 2 lignes : on conserve le brin du transcrit dans <code>sai2_matched</code> et toute ligne sur le brin oppose avec <code>summary &gt;= 0.25</code> dans <code>variant_features['_sai2_antisense']</code>.</li>
+              <li>Si un appelant/test historique ne passe pas <code>strand</code>, le premier record correspondant a <code>pos/ref/alt</code> est retourne (100% retro-compatible).</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="code-box collapsed">
+          <div class="code-head">
+            <span class="code-loc">MobiDetailsApp/api.py:1679-1709 - Selection snv/indel, copie strand &amp; capture antisens</span>
+            <div class="code-actions">
+              <button type="button" class="code-btn" onclick="toggleCode(this)">Afficher</button>
+              <button type="button" class="code-btn" onclick="copyCode(this)">Copier</button>
+            </div>
+          </div>
+          <pre class="code-body"># SpliceAI2
+# results are stored per chromosome in bgzipped tabix files (snv or indel)
+variant_type = 'indel'
+if variant_features['dna_type'] == 'substitution':
+    variant_type = 'snv'
+# copy variant_features to pass strand without mutating it for downstream tools
+spliceai2_vf = dict(variant_features)
+if external_data['gene']['strand'] in ('+', '-'):
+    spliceai2_vf['strand'] = external_data['gene']['strand']
+spliceai2_file = '{0}{1}/chr{2}.filtered.tsv.bgz'.format(
+    md_utilities.local_files['spliceai2_folder']['abs_path'],
+    variant_type,
+    external_data['VCF']['chr']
+)
+if os.path.isfile(spliceai2_file):
+    record = md_utilities.get_value_from_tabix_file(
+        'SpliceAI2',
+        spliceai2_file,
+        var,
+        spliceai2_vf,
+        db
+    )
+else:
+    record = 'Variant not scored by SpliceAI2'
+# report strong opposite-strand hit when overlapping antisense genes exist
+if caller == 'browser' and spliceai2_vf.get('_sai2_antisense'):
+    internal_data['splicingPredictions']['spliceai2Antisense'] = md_utilities.build_spliceai2_antisense_info(
+        spliceai2_vf['_sai2_antisense'],
+        external_data['nomenclatures']['hg38PseudoVCF'],
+        internal_data['admin']['otherIds']
+    )</pre>
+        </div>
+
+        <div class="code-box collapsed">
+          <div class="code-head">
+            <span class="code-loc">MobiDetailsApp/api.py:1765-1792 - Fallback BED (SNV 0.0) vs absence Indel</span>
+            <div class="code-actions">
+              <button type="button" class="code-btn" onclick="toggleCode(this)">Afficher</button>
+              <button type="button" class="code-btn" onclick="copyCode(this)">Copier</button>
+            </div>
+          </div>
+          <pre class="code-body">elif record == 'No match in SpliceAI2' and variant_type == 'snv':
+    # check whether the SNV position is covered in the SpliceAI2 BED before assigning 0.0
+    spliceai2_bed = '{0}snv/spliceai2_covered.bed.gz'.format(
+        md_utilities.local_files['spliceai2_folder']['abs_path']
+    )
+    if os.path.isfile(spliceai2_bed):
+        is_spliceai2_computed = md_utilities.get_value_from_tabix_file(
+            'SpliceAI2Bed',
+            spliceai2_bed,
+            var,
+            spliceai2_vf,
+            db
+        )
+    else:
+        is_spliceai2_computed = 0
+    if isinstance(is_spliceai2_computed, int) and is_spliceai2_computed &gt; 0:
+        external_data['splicingPredictions']['spliceai2Summary'] = 0.0
+        internal_data['splicingPredictions']['spliceai2SummaryColor'] = md_utilities.get_splice_predictor_color(
+            'spliceai2',
+            0.0
+        )
+    else:
+        internal_data['noMatch']['spliceai2'] = 'Variant not scored by SpliceAI2'
+elif record == 'No match in SpliceAI2':
+    # indels are only stored when non-zero, so absence cannot be reported as 0.0
+    internal_data['noMatch']['spliceai2'] = 'Indel not present in SpliceAI2 precomputed non-zero dataset'
+else:
+    internal_data['noMatch']['spliceai2'] = record</pre>
+        </div>
+
+        <div class="code-box collapsed">
+          <div class="code-head">
+            <span class="code-loc">MobiDetailsApp/md_utilities.py:993-1011 &amp; 1039-1044 - Filtrage tabix strand-aware</span>
+            <div class="code-actions">
+              <button type="button" class="code-btn" onclick="toggleCode(this)">Afficher</button>
+              <button type="button" class="code-btn" onclick="copyCode(this)">Copier</button>
+            </div>
+          </div>
+          <pre class="code-body">elif text == 'SpliceAI2':
+    # Verify exact genomic position (defensive for interval-indexed indel files)
+    if len(record) &lt;= 1 or record[1] != str(var['pos']):
+        continue
+    # Backward-compatible fallback when callers/tests do not provide transcript strand
+    if not isinstance(variant_features, dict) or \
+            'strand' not in variant_features or \
+            variant_features['strand'] not in ('+', '-'):
+        return record
+    sai2_sum_col = int(external_tools['SpliceAI2']['summary_score_col'])
+    # Keep the record matching the transcript strand; also track strong opposite-strand hits
+    if len(record) &gt; 4 and record[4] == variant_features['strand']:
+        sai2_matched = record
+    elif len(record) &gt; sai2_sum_col:
+        try:
+            if float(record[sai2_sum_col]) &gt;= predictor_thresholds['spliceai2_mid']:
+                sai2_antisense = record
+        except ValueError:
+            pass
+...
+if text == 'SpliceAI2':
+    if isinstance(variant_features, dict):
+        variant_features['_sai2_antisense'] = sai2_antisense
+    if sai2_matched is not None:
+        return sai2_matched
+    return 'No match in SpliceAI2'</pre>
+        </div>
+      </section>
+
+      <!-- ================================================================ -->
+      <!-- SECTION 2: FILTRAGE DES VALEURS NULLES & DECODAGE 1D/2D          -->
+      <!-- ================================================================ -->
+      <section class="doc-section" id="sec-2" data-slide="2">
+        <div class="sec-header">
+          <div>
+            <span class="sec-kicker">Section 2</span>
+            <h2 class="sec-title">Filtrage des valeurs nulles &amp; decodage 1D / 2D</h2>
+          </div>
+          <span class="sec-files">md_utilities.py:1213-1225, 3520-3617 | md_resources.yaml:1081-1083</span>
+        </div>
+
+        <div class="grid-3">
+          <div class="card card-white">
+            <div class="card-title">1. Sentinelles de slots vides</div>
+            <p>Dans le TSV SpliceAI2, tout emplacement Top-3 inutilise contient <code>delta = -0.0</code> (ou <code>0.0</code>) et <code>dist = -32761</code>.</p>
+            <p>Comme <code>float('-0.0') == 0.0</code> en Python, le test strict <code>if delta_val &gt; 0.0:</code> (<code>md_utilities.py:3554,3586</code>) elimine proprement les slots vides sans jamais injecter <code>-32761</code> dans les coordonnees.</p>
+          </div>
+          <div class="card card-white">
+            <div class="card-title">2. Coordonnees sur les 2 brins</div>
+            <p><strong>Formule unique sur <code>+</code> ET <code>-</code> :</strong></p>
+            <ul>
+              <li>1D : <code>gPos = pos_int + dist</code> (l. 3573)</li>
+              <li>2D : <code>dPos = pos_int + donor_dist</code> et <code>aPos = pos_int + acceptor_dist</code> (l. 3609)</li>
+            </ul>
+            <p>Les distances du TSV sont deja orientees en coordonnees genomiques GRCh38 <code>(+)</code> : aucune inversion de signe n'est appliquee au decodage.</p>
+          </div>
+          <div class="card card-white">
+            <div class="card-title">3. Seuils &amp; palette clinique</div>
+            <p>Definis dans <code>md_resources.yaml:1081-1083</code> (<code>min=0.1</code>, <code>mid=0.25</code>, <code>max=0.5</code>) et <code>get_splice_predictor_color</code> (l. 1213-1225, inegalites strictes <code>&gt;</code>) :</p>
+            <ul>
+              <li><span class="score-swatch" style="background:#00A020;"></span><code>&lt;= 0.10</code> : vert <code>#00A020</code></li>
+              <li><span class="score-swatch" style="background:#FFA020;"></span><code>&gt; 0.10</code> : jaune <code>#FFA020</code></li>
+              <li><span class="score-swatch" style="background:#FF6020;"></span><code>&gt; 0.25</code> : orange <code>#FF6020</code></li>
+              <li><span class="score-swatch" style="background:#FF0000;"></span><code>&gt; 0.50</code> : rouge <code>#FF0000</code></li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="callout callout-sand">
+          <div class="callout-title">Avertissement scientifique : echelle racine cubique usage^(1/3) (SpliceAI2 preprint, Methods p. 22)</div>
+          <p>
+            Dans SpliceAI2, les usages predits <code>ref</code> et <code>alt</code> sont transformes par <strong>racine cubique</strong> afin d'amplifier les faibles usages d'epissage alternatif. En consequence, MobiDetails affiche factuellement <strong><code>from WT to MT</code></strong> (ex. <code>from 0.08 to 0.64</code>) et ne convertit <strong>jamais</strong> ces valeurs en "% de lectures RNA-seq".
+          </p>
+          <div class="table-wrap">
+            <table class="md-table">
+              <thead>
+                <tr>
+                  <th>Score TSV (<code>usage^(1/3)</code>)</th>
+                  <th><code>0.10</code></th>
+                  <th><code>0.25</code></th>
+                  <th><code>0.50</code></th>
+                  <th><code>0.64</code> (MET JG1 ALT)</th>
+                  <th><code>0.87</code> (MET JL1 REF)</th>
+                  <th><code>0.90</code> (MET DL1 REF)</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>Usage lineaire equivalent (<code>score^3</code>)</strong></td>
+                  <td>0.1%</td>
+                  <td>1.6%</td>
+                  <td><strong>12.5%</strong></td>
+                  <td>26.2%</td>
+                  <td>65.9%</td>
+                  <td>72.9%</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="code-box">
+          <div class="code-head">
+            <span class="code-loc">MobiDetailsApp/md_utilities.py:3536-3578 &amp; 3584-3615 - _decode_spliceai2_blocks()</span>
+            <div class="code-actions">
+              <button type="button" class="code-btn" onclick="toggleCode(this)">Masquer</button>
+              <button type="button" class="code-btn" onclick="copyCode(this)">Copier</button>
+            </div>
+          </div>
+          <pre class="code-body">    spec_1d = [
+        ('Donor Gain (DG)', 'DG', 'don', 1, 5),
+        ('Donor Loss (DL)', 'DL', 'don', -1, 17),
+        ('Acceptor Gain (AG)', 'AG', 'acc', 1, 29),
+        ('Acceptor Loss (AL)', 'AL', 'acc', -1, 41)
+    ]
+    spec_2d = [
+        ('Junction Gain (JG)', 'JG', 1, 53),
+        ('Junction Loss (JL)', 'JL', -1, 68)
+    ]
+...
+    for label, short, site_type, sign, base in spec_1d:
+        ranks = [None, None, None]
+        for rank_idx in range(3):
+            delta_val = safe_float(record[base + rank_idx])
+            if delta_val &gt; 0.0:
+                ref_score = safe_float(record[base + 3 + rank_idx])
+                alt_score = safe_float(record[base + 6 + rank_idx])
+                dist = safe_int(record[base + 9 + rank_idx])
+                signed_val = sign * delta_val
+                ...
+                site_item = {
+                    'short': short, 'type': site_type, 'sign': sign, 'k': rank_idx,
+                    'delta': delta_val, 'signed': signed_val, 'sTxt': signed_delta,
+                    'ref': ref_score, 'alt': alt_score, 'dist': dist, 'gPos': pos_int + dist
+                }
+                active_1d.append(site_item)
+                if rank_idx == 0 and (top_1d is None or delta_val &gt; top_1d['delta']):
+                    top_1d = site_item
+...
+        for rank_idx in range(3):
+            delta_val = safe_float(record[base + rank_idx])
+            if delta_val &gt; 0.0:
+                ref_score = safe_float(record[base + 3 + rank_idx])
+                alt_score = safe_float(record[base + 6 + rank_idx])
+                donor_dist = safe_int(record[base + 9 + rank_idx])
+                acceptor_dist = safe_int(record[base + 12 + rank_idx])
+                ...
+                jxn_item = {
+                    'short': short, 'sign': sign, 'k': rank_idx,
+                    'delta': delta_val, 'signed': signed_val, 'sTxt': signed_delta,
+                    'ref': ref_score, 'alt': alt_score,
+                    'dDist': donor_dist, 'aDist': acceptor_dist,
+                    'dPos': pos_int + donor_dist, 'aPos': pos_int + acceptor_dist
+                }
+                if sign &gt; 0:
+                    jxn_gains.append(jxn_item)
+                else:
+                    jxn_losses.append(jxn_item)</pre>
+        </div>
+      </section>
+
+      <!-- ================================================================ -->
+      <!-- SECTION 3: REGLES DE PREDICTION SUR LES EXONS REFSEQ             -->
+      <!-- ================================================================ -->
+      <section class="doc-section" id="sec-3" data-slide="3">
+        <div class="sec-header">
+          <div>
+            <span class="sec-kicker">Section 3</span>
+            <h2 class="sec-title">Regles de prediction sur les exons RefSeq &amp; alertes anti-bruit</h2>
+          </div>
+          <span class="sec-files">md_utilities.py:3310-4889 | api.py:634, 782-815, 1717-1764</span>
+        </div>
+
+        <h3>3.1 Lecture unique de <code>{GENE}.json</code> &amp; ancres introniques STAR (+/-1 bp)</h3>
+        <div class="grid-2">
+          <div>
+            <p>
+              <strong><code>get_gene_exons_from_vv_json</code></strong> (<code>md_utilities.py:3477-3503</code>) ouvre <code>VariantValidator/genes/{GENE}.json</code> <strong>une seule fois</strong> pour retourner <code>(current_tx_info, alt_tx_map)</code>, ou <code>alt_tx_map</code> est restreint aux <code>NM_</code> autorises dans la table <code>gene</code> de MobiDetails (<code>variant_creation in ('ok', 'hg19_mapping_default')</code> + <code>otherIds</code>). Le wrapper <code>get_exons_from_vv_json</code> (l. 3506-3510) reste 100% retro-compatible.
+            </p>
+            <p>
+              <strong>Ancres STAR 1-based fermees</strong> (l. 3744-3758) : SpliceAI2 localise donneur (<code>c5</code>) et accepteur (<code>c3</code>) sur la <strong>premiere/derniere base de l'intron</strong>, soit exactement <strong>1 bp a l'exterieur</strong> des bornes exoniques <code>[start, end]</code>.
+            </p>
+            <p>
+              <strong><code>_find_spliceai2_exon_site</code></strong> (l. 3620-3674) teste d'abord un match exact (<code>shift == 0</code>), sinon l'ancre canonique la plus proche dans <strong><code>+/-300 bp</code></strong> (<code>best_abs_dist = 301</code>) respectant <code>in_bounds</code> : <code>shift &gt; 0</code> = extension intronique, <code>shift &lt; 0</code> = troncature exonique.
+            </p>
+          </div>
+          <div class="fig-frame" style="margin:0;">
+            <svg viewBox="0 0 460 175" width="100%" style="display:block;" aria-label="Schema des ancres STAR +/-1 bp sur brin plus et brin moins">
+              <text x="10" y="18" font-size="11" font-weight="700" fill="#102a43">Brin (+) : Exon i [start .. end] -> Intron -> Exon i+1</text>
+              <line x1="15" y1="52" x2="445" y2="52" stroke="#94a3b8" stroke-width="2"></line>
+              <rect x="30" y="38" width="120" height="28" rx="3" fill="#337AB7"></rect>
+              <text x="90" y="56" text-anchor="middle" font-size="10.5" fill="#fff" font-weight="700">Exon i</text>
+              <rect x="300" y="38" width="120" height="28" rx="3" fill="#337AB7"></rect>
+              <text x="360" y="56" text-anchor="middle" font-size="10.5" fill="#fff" font-weight="700">Exon i+1</text>
+              <circle cx="155" cy="52" r="4.5" fill="#15803d"></circle>
+              <text x="155" y="31" text-anchor="middle" font-size="9.5" font-weight="700" fill="#15803d">c5 = end + 1</text>
+              <circle cx="295" cy="52" r="4.5" fill="#b91c1c"></circle>
+              <text x="295" y="31" text-anchor="middle" font-size="9.5" font-weight="700" fill="#b91c1c">c3 = start - 1</text>
+              <text x="225" y="76" text-anchor="middle" font-size="9.5" fill="#475569">shift &gt; 0 : extension dans l'intron | shift &lt; 0 : troncature (fenetre +/-300 bp)</text>
+
+              <line x1="10" y1="92" x2="450" y2="92" stroke="#e2e8f0"></line>
+              <text x="10" y="110" font-size="11" font-weight="700" fill="#102a43">Brin (-) en coordonnees GRCh38 (+) : Exon i+1 .. Intron .. Exon i</text>
+              <line x1="15" y1="144" x2="445" y2="144" stroke="#94a3b8" stroke-width="2"></line>
+              <rect x="30" y="130" width="120" height="28" rx="3" fill="#2b6cb0"></rect>
+              <text x="90" y="148" text-anchor="middle" font-size="10.5" fill="#fff" font-weight="700">Exon i+1</text>
+              <rect x="300" y="130" width="120" height="28" rx="3" fill="#2b6cb0"></rect>
+              <text x="360" y="148" text-anchor="middle" font-size="10.5" fill="#fff" font-weight="700">Exon i</text>
+              <circle cx="155" cy="144" r="4.5" fill="#b91c1c"></circle>
+              <text x="155" y="123" text-anchor="middle" font-size="9.5" font-weight="700" fill="#b91c1c">c3 = end + 1</text>
+              <circle cx="295" cy="144" r="4.5" fill="#15803d"></circle>
+              <text x="295" y="123" text-anchor="middle" font-size="9.5" font-weight="700" fill="#15803d">c5 = start - 1</text>
+              <text x="225" y="168" text-anchor="middle" font-size="9.5" fill="#475569">Transcription 5' -&gt; 3' de droite a gauche : Exon i donne c5 vers Exon i+1 c3</text>
+            </svg>
+          </div>
+        </div>
+
+        <div class="code-box collapsed">
+          <div class="code-head">
+            <span class="code-loc">MobiDetailsApp/md_utilities.py:3477-3503 &amp; 3625-3659 - Lecture 1-open {GENE}.json &amp; _find_spliceai2_exon_site</span>
+            <div class="code-actions">
+              <button type="button" class="code-btn" onclick="toggleCode(this)">Afficher</button>
+              <button type="button" class="code-btn" onclick="copyCode(this)">Copier</button>
+            </div>
+          </div>
+          <pre class="code-body">def get_gene_exons_from_vv_json(gene_symbol, transcript, ncbi_chr, allowed_transcripts=None):
+    """Open local VV {GENE}.json once and return (current_tx_info, alt_nm_tx_map)."""
+    try:
+        with open('{0}{1}.json'.format(
+            local_files['variant_validator']['abs_path'],
+            gene_symbol
+        )) as json_file:
+            vv_json = json.load(json_file)
+    except (IOError, ValueError):
+        return None, {}
+    if not isinstance(vv_json, dict) or 'transcripts' not in vv_json:
+        return None, {}
+    current_tx_info = None
+    alt_tx_map = {}
+    for vv_transcript in (vv_json['transcripts'] or []):
+        refseq = vv_transcript.get('reference')
+        if not refseq:
+            continue
+        if refseq == transcript:
+            tx_info = _extract_vv_tx_exons(vv_transcript, ncbi_chr)
+            if tx_info is not None:
+                current_tx_info = tx_info
+        elif refseq.startswith('NM_') and (allowed_transcripts is None or refseq in allowed_transcripts):
+            tx_info = _extract_vv_tx_exons(vv_transcript, ncbi_chr)
+            if tx_info is not None:
+                alt_tx_map[refseq] = tx_info
+    return current_tx_info, alt_tx_map
+
+# _find_spliceai2_exon_site (l.3625-3659) : exact match puis fenetre +/-300 bp
+    anchor_key = 'c5'
+    if site_type != 'don':
+        anchor_key = 'c3'
+    exon_count = len(tx_exons)
+    for idx, exon in enumerate(tx_exons):
+        if exon[anchor_key] is not None and exon[anchor_key] == g_pos:
+            return idx, 0
+    best_idx = -1
+    best_abs_dist = 301
+    for idx, exon in enumerate(tx_exons):
+        if exon[anchor_key] is None:
+            continue
+        abs_dist = abs(g_pos - exon[anchor_key])
+        if abs_dist &lt; best_abs_dist:
+            best_abs_dist = abs_dist
+            best_idx = idx</pre>
+        </div>
+
+        <h3>3.2 Explorateur des regles de classification &amp; alertes cliniques</h3>
+        <div class="tab-bar" id="rules_tab_bar" role="tablist">
+          <button type="button" class="tab-btn active" data-tab="r-guards">Garde-fous &amp; intra-insertion</button>
+          <button type="button" class="tab-btn" data-tab="r-pe">Regle 1 : Pseudo-exon</button>
+          <button type="button" class="tab-btn" data-tab="r-skip">Regle 2e : Saut d'exon(s)</button>
+          <button type="button" class="tab-btn" data-tab="r-cryptic">Regles 2f/2g : Extension / Troncature</button>
+          <button type="button" class="tab-btn" data-tab="r-loss">Renforcement, Pertes JL &amp; 1D seul</button>
+          <button type="button" class="tab-btn" data-tab="r-alerts">Alertes antisens &amp; autres NM_</button>
+        </div>
+
+        <!-- TAB 1: Guards & intra-insertion -->
+        <div class="tab-pane active" id="r-guards">
+          <div class="grid-2">
+            <div>
+              <h4>Protection contre les artefacts geometriques</h4>
+              <ul>
+                <li><strong>Entree &lt; 84 colonnes</strong> (<code>l.3715-3716</code>) : retourne <code>None</code>.</li>
+                <li><strong>VV JSON absent</strong> (<code>l.3735-3767</code>) : degradation propre vers coordonnees genomiques brutes et vue 1D (<code>exon_count = 0</code>), sans erreur.</li>
+                <li><strong>Guard 0 - Variant hors bornes du transcrit</strong> (<code>l.3767, 3828-3849</code>) : si <code>var_end &lt; tx_start or var_start &gt; tx_end</code> avec un score non nul au niveau brin, emet un seul outcome <code>Outside {transcript_id} bounds:</code> pour ne pas inventer de faux sauts d'exons.</li>
+                <li><strong>Gains intra-insertion</strong> (<code>is_intra_insertion</code>, <code>l.3776-3778, 4024-4028</code>) : dans <code>SpliceAI2/model.py</code>, toutes les bases internes d'une insertion s'effondrent sur <code>dist == len(ref) - 1</code> avec <code>ref == 0.0</code>. On ne peut pas deduire la position exacte ni le cadre -&gt; etiquette <code>Intra-insertion junction gain:</code>.</li>
+                <li><strong>Regles 2a &amp; 2c</strong> (<code>l.4016-4031</code>) : <code>Out-of-bounds junction:</code>, <code>Boundary-crossing junction:</code> et <code>De novo intron creation:</code> si transcrit mono-exonique (<code>exon_count == 1</code>).</li>
+              </ul>
+            </div>
+            <div class="fig-frame" style="margin:0;">
+              <svg viewBox="0 0 420 140" width="100%" style="display:block;">
+                <rect x="20" y="25" width="380" height="44" rx="4" fill="#ffecec" stroke="#c53030"></rect>
+                <text x="32" y="43" font-size="10.5" font-weight="700" fill="#991b1b">Guard 0 : Variant hors [tx_start, tx_end]</text>
+                <line x1="35" y1="58" x2="110" y2="58" stroke="#94a3b8" stroke-dasharray="3,2"></line>
+                <circle cx="62" cy="58" r="4" fill="#c53030"></circle>
+                <text x="62" y="52" text-anchor="middle" font-size="8.5" fill="#c53030">variant</text>
+                <rect x="130" y="50" width="60" height="14" rx="2" fill="#337AB7"></rect>
+                <line x1="190" y1="57" x2="260" y2="57" stroke="#337AB7" stroke-width="1.5"></line>
+                <rect x="260" y="50" width="90" height="14" rx="2" fill="#337AB7"></rect>
+                <text x="365" y="61" font-size="9" fill="#334155">NM_curr</text>
+
+                <rect x="20" y="82" width="380" height="46" rx="4" fill="#fdf5e6" stroke="#d97706"></rect>
+                <text x="32" y="99" font-size="10.5" font-weight="700" fill="#92400e">Intra-insertion : dist == len(ref)-1 et ref_score == 0.0</text>
+                <text x="32" y="116" font-size="9.5" fill="#78350f">Toutes les bases inserees partagent la meme distance -&gt; cadre non deducible</text>
+              </svg>
+            </div>
+          </div>
+          <div class="code-box collapsed">
+            <div class="code-head">
+              <span class="code-loc">MobiDetailsApp/md_utilities.py:3767, 3776-3778, 3827-3849 - Guard 0 &amp; is_intra_insertion</span>
+              <div class="code-actions">
+                <button type="button" class="code-btn" onclick="toggleCode(this)">Afficher</button>
+                <button type="button" class="code-btn" onclick="copyCode(this)">Copier</button>
+              </div>
+            </div>
+            <pre class="code-body">    var_outside_tx = bool(exon_count &gt; 0 and (var_end &lt; tx_start or var_start &gt; tx_end))
+...
+    def is_intra_insertion(dist_val, ref_score):
+        # in SpliceAI2/model.py, bases inside an insertion collapse to dist == len(ref)-1 and have ref == 0.0
+        return indel_delta &gt; 0 and dist_val == (len(ref_seq) - 1) and ref_score == 0.0
+...
+    # Guard 0: variant lies completely outside the displayed RefSeq transcript span
+    if var_outside_tx and (summary &gt; 0.0 or jxn_gains or jxn_losses):
+        max_jxn = 0.0
+        for jxn in jxn_gains + jxn_losses:
+            if jxn['delta'] &gt; max_jxn:
+                max_jxn = jxn['delta']
+        ...
+        outcomes.append({
+            'id': 'oob',
+            'feat': 'Outside {0} bounds:'.format(transcript_id or 'transcript'),
+            'jDelta': '{0:.2f}'.format(max_jxn) if max_jxn &gt; 0.0 else '-',
+            'jColor': get_splice_predictor_color('spliceai2', max_jxn) if max_jxn &gt; 0.0 else None,
+            'jSub': '(strand-level)' if max_jxn &gt; 0.0 else '',
+            'sDelta': site_delta, 'sColor': site_color, 'sSub': site_sub,
+            'desc': 'Variant {0}:{1} lies outside transcribed span ({0}:{2}-{3})'.format(
+                chrom, pos_int, tx_start, tx_end
+            )
+        })</pre>
+          </div>
+        </div>
+
+        <!-- TAB 2: Pseudo-exon -->
+        <div class="tab-pane" id="r-pe">
+          <div class="grid-2">
+            <div>
+              <h4>Couplage de 2 jonctions JG en un seul outcome clinique</h4>
+              <p>Une inclusion de pseudo-exon intronique produit 2 lignes <code>JG</code> : <code>j_up</code> (Exon <code>i</code> 5'ss -&gt; 3'ss intronique) et <code>j_dn</code> (5'ss intronique -&gt; Exon <code>i+1</code> 3'ss). Les regrouper permet de calculer la vraie taille incluse <code>mrna_bp</code> et d'afficher la boite <code>PE</code> dans le Sashimi.</p>
+              <ul>
+                <li><strong>Seuils exacts</strong> : <code>min(delta) &gt;= 0.05</code> et <code>max(delta) &gt;= 0.10</code>, aucun bout intra-insertion.</li>
+                <li><strong>Ancres exactes</strong> : <code>donor_shift == 0</code> sur Exon <code>i</code>, <code>acceptor_shift == 0</code> sur Exon <code>i+1</code>.</li>
+                <li><strong>Bornes 5'-&gt;3'</strong> : sur <code>+</code>, <code>pe_start = j_up['aPos'] + 1</code>, <code>pe_end = j_dn['dPos'] - 1</code> (inverse sur <code>-</code>).</li>
+                <li><strong>Geometrie verifiee</strong> : <strong><code>15 &lt;= ref_span &lt;= 1000</code> bp</strong>, introns flanquants <strong><code>&gt;= 20 bp</code></strong>, strictement dans <code>(intr_lo, intr_hi)</code>.</li>
+                <li><strong>Correction indel</strong> : <code>mrna_bp = ref_span + _vcf_indel_seg_adj(pos_int, ref_seq, alt_seq, pe_start, pe_end)</code>.</li>
+              </ul>
+            </div>
+            <div class="fig-frame" style="margin:0;">
+              <svg viewBox="0 0 420 140" width="100%" style="display:block;">
+                <line x1="20" y1="95" x2="400" y2="95" stroke="#94a3b8" stroke-width="2"></line>
+                <rect x="25" y="80" width="75" height="30" rx="3" fill="#337AB7"></rect>
+                <text x="62" y="99" text-anchor="middle" font-size="10.5" fill="#fff" font-weight="700">Exon i</text>
+                <rect x="172" y="83" width="76" height="24" rx="3" fill="#fde68a" stroke="#d97706" stroke-width="1.5" stroke-dasharray="4,2"></rect>
+                <text x="210" y="99" text-anchor="middle" font-size="10.5" fill="#92400e" font-weight="700">PE (15..1000 bp)</text>
+                <rect x="320" y="80" width="75" height="30" rx="3" fill="#337AB7"></rect>
+                <text x="357" y="99" text-anchor="middle" font-size="10.5" fill="#fff" font-weight="700">Exon i+1</text>
+                <path d="M 100 80 C 100 35, 172 35, 172 83" fill="none" stroke="#c53030" stroke-width="2.2"></path>
+                <text x="136" y="38" text-anchor="middle" font-size="9.5" font-weight="700" fill="#c53030">JG_up (&gt;=20 bp)</text>
+                <path d="M 248 83 C 248 35, 320 35, 320 80" fill="none" stroke="#c53030" stroke-width="2.2"></path>
+                <text x="284" y="38" text-anchor="middle" font-size="9.5" font-weight="700" fill="#c53030">JG_dn (&gt;=20 bp)</text>
+                <text x="210" y="130" text-anchor="middle" font-size="9.5" fill="#475569">min(delta) &gt;= 0.05, max(delta) &gt;= 0.10, + _vcf_indel_seg_adj()</text>
+              </svg>
+            </div>
+          </div>
+          <div class="code-box collapsed">
+            <div class="code-head">
+              <span class="code-loc">MobiDetailsApp/md_utilities.py:3862-3890 - Regle 1 : Couplage Pseudo-exon</span>
+              <div class="code-actions">
+                <button type="button" class="code-btn" onclick="toggleCode(this)">Afficher</button>
+                <button type="button" class="code-btn" onclick="copyCode(this)">Copier</button>
+              </div>
+            </div>
+            <pre class="code-body">j_up = jxn_gains[idx_up]
+j_dn = jxn_gains[idx_dn]
+if min(j_up['delta'], j_dn['delta']) &lt; 0.05 or max(j_up['delta'], j_dn['delta']) &lt; 0.10:
+    continue
+if is_intra_insertion(j_up['aDist'], j_up['ref']) or is_intra_insertion(j_dn['dDist'], j_dn['ref']):
+    continue
+donor_idx, donor_shift = _find_spliceai2_exon_site(
+    j_up['dPos'], tx_exons, strand, tx_start, tx_end, 'don'
+)
+acceptor_idx, acceptor_shift = _find_spliceai2_exon_site(
+    j_dn['aPos'], tx_exons, strand, tx_start, tx_end, 'acc'
+)
+if donor_idx != -1 and donor_shift == 0 and acceptor_idx == donor_idx + 1 and acceptor_shift == 0:
+    if strand == '+':
+        pe_start = j_up['aPos'] + 1
+        pe_end = j_dn['dPos'] - 1
+    else:
+        pe_start = j_dn['dPos'] + 1
+        pe_end = j_up['aPos'] - 1
+    ref_span = pe_end - pe_start + 1
+    intr_lo = min(tx_exons[donor_idx]['end'], tx_exons[acceptor_idx]['end'])
+    intr_hi = max(tx_exons[donor_idx]['start'], tx_exons[acceptor_idx]['start'])
+    flank_ok = abs(j_up['aPos'] - j_up['dPos']) &gt;= 20 and abs(j_dn['aPos'] - j_dn['dPos']) &gt;= 20
+    if 15 &lt;= ref_span &lt;= 1000 and flank_ok and pe_start &gt; intr_lo and pe_end &lt; intr_hi:
+        mrna_bp = ref_span + _vcf_indel_seg_adj(pos_int, ref_seq, alt_seq, pe_start, pe_end)
+        used_gain_idx.add(idx_up)
+        used_gain_idx.add(idx_dn)</pre>
+          </div>
+        </div>
+
+        <!-- TAB 3: Skipping + _vcf_indel_seg_adj -->
+        <div class="tab-pane" id="r-skip">
+          <div class="grid-2">
+            <div>
+              <h4>Saut d'exon simple / multi-exons &amp; ajustement VCF</h4>
+              <ul>
+                <li><strong>Filtre anti-bruit JG</strong> (<code>l.3946-3949</code>) : ignore les gains <code>&lt; 0.05</code> quand <code>has_strong_loss</code> ou <code>summary &gt;= 0.05</code> ; pour les rangs 2 et 3 (<code>k &gt; 0</code>), exige <code>delta &gt;= 0.10</code>.</li>
+                <li><strong>Condition</strong> : <code>donor_idx != -1 and acceptor_idx != -1 and acceptor_idx &gt; donor_idx + 1</code>.</li>
+                <li>Somme tous les exons sautes <code>tx_exons[donor_idx + 1 : acceptor_idx]</code> (<code>del_bp</code>), enregistre <code>skippedBy</code> et <code>skipDeltas</code> (utilise ensuite pour <code>altScale</code>), et combine tout decalage cryptique associe : <code>net_bp = donor_net + acceptor_net - del_bp</code>.</li>
+                <li><strong><code>_vcf_indel_seg_adj</code></strong> (<code>l.3677-3709</code>) retire le prefixe/suffixe d'ancrage VCF avant d'ajuster la longueur exacte d'ARNm (crucial pour la parite <code>modulo 3</code> : par ex. extension <code>+4 bp</code> contenant une deletion 1 bp -&gt; <code>+3 bp</code> en phase).</li>
+              </ul>
+            </div>
+            <div class="fig-frame" style="margin:0;">
+              <svg viewBox="0 0 420 140" width="100%" style="display:block;">
+                <line x1="20" y1="95" x2="400" y2="95" stroke="#94a3b8" stroke-width="2"></line>
+                <rect x="25" y="79" width="75" height="32" rx="3" fill="#337AB7"></rect>
+                <text x="62" y="99" text-anchor="middle" font-size="10.5" fill="#fff" font-weight="700">Exon 13</text>
+                <rect x="165" y="86" width="90" height="24" rx="3" fill="#93c5fd" stroke="#337AB7" stroke-dasharray="3,2"></rect>
+                <text x="210" y="101" text-anchor="middle" font-size="10" fill="#1e3a5f" font-weight="700">Exon 14 (altScale)</text>
+                <rect x="320" y="79" width="75" height="32" rx="3" fill="#337AB7"></rect>
+                <text x="357" y="99" text-anchor="middle" font-size="10.5" fill="#fff" font-weight="700">Exon 15</text>
+                <path d="M 100 79 C 100 22, 320 22, 320 79" fill="none" stroke="#c53030" stroke-width="2.6"></path>
+                <rect x="165" y="24" width="90" height="18" rx="3" fill="#fff" stroke="#c53030"></rect>
+                <text x="210" y="36" text-anchor="middle" font-size="10" font-weight="700" fill="#c53030">JG +0.56 (0.64)</text>
+                <text x="210" y="130" text-anchor="middle" font-size="9.5" fill="#475569">MET Exon 14 skipping : -141 bp (multiple of 3 bp, frame-preserving length)</text>
+              </svg>
+            </div>
+          </div>
+          <div class="code-box collapsed">
+            <div class="code-head">
+              <span class="code-loc">MobiDetailsApp/md_utilities.py:4057-4073, 4097-4100 &amp; 3677-3709 - Saut d'exon &amp; _vcf_indel_seg_adj</span>
+              <div class="code-actions">
+                <button type="button" class="code-btn" onclick="toggleCode(this)">Afficher</button>
+                <button type="button" class="code-btn" onclick="copyCode(this)">Copier</button>
+              </div>
+            </div>
+            <pre class="code-body">elif donor_idx != -1 and acceptor_idx != -1 and acceptor_idx &gt; donor_idx + 1:
+    skipped_exons = tx_exons[donor_idx + 1:acceptor_idx]
+    del_bp = 0
+    for skipped_ex in skipped_exons:
+        skipped_ex['skippedBy'].append(outcome_id)
+        skipped_ex['skipDeltas'].append(jg['delta'])
+        del_bp += skipped_ex['end'] - skipped_ex['start'] + 1
+    donor_net = (donor_shift or 0) + donor_ext_adj
+    acceptor_net = (acceptor_shift or 0) + acceptor_ext_adj
+    net_bp = donor_net + acceptor_net - del_bp
+    ...
+    desc = '{0}:{1}-&gt;{2}, -{3} bp deletion of {4}{5}{6}'.format(
+        chrom, jg['dPos'], jg['aPos'], del_bp, skip_label, desc_extra, net_str
+    )
+    phase_tag = get_phase_tag(net_bp, net_bp &gt; 0)
+
+# _vcf_indel_seg_adj (l.3677-3709)
+def _vcf_indel_seg_adj(pos_int, ref_seq, alt_seq, seg_lo, seg_hi):
+    if len(ref_seq) == len(alt_seq):
+        return 0
+    trimmed_ref = ref_seq
+    trimmed_alt = alt_seq
+    mut_start = pos_int
+    while trimmed_ref and trimmed_alt and trimmed_ref[0] == trimmed_alt[0]:
+        trimmed_ref = trimmed_ref[1:]
+        trimmed_alt = trimmed_alt[1:]
+        mut_start += 1
+    while trimmed_ref and trimmed_alt and trimmed_ref[-1] == trimmed_alt[-1]:
+        trimmed_ref = trimmed_ref[:-1]
+        trimmed_alt = trimmed_alt[:-1]
+    if not trimmed_ref and trimmed_alt:
+        if seg_lo &lt; mut_start &lt;= seg_hi:
+            return len(trimmed_alt)
+        return 0
+    if trimmed_ref and not trimmed_alt:
+        del_end = mut_start + len(trimmed_ref) - 1
+        overlap_bp = min(del_end, seg_hi) - max(mut_start, seg_lo) + 1
+        if overlap_bp &gt; 0:
+            return -overlap_bp
+        return 0
+    del_end = mut_start + len(trimmed_ref) - 1
+    if mut_start &gt;= seg_lo and del_end &lt;= seg_hi:
+        return len(trimmed_alt) - len(trimmed_ref)
+    return 0</pre>
+          </div>
+        </div>
+
+        <!-- TAB 4: Extension / Truncation -->
+        <div class="tab-pane" id="r-cryptic">
+          <div class="grid-2">
+            <div>
+              <h4>Sites 5'ss / 3'ss cryptiques ou alternatifs &amp; cadre de lecture</h4>
+              <ul>
+                <li><strong>Distinction <code>Alternative</code> vs <code>Cryptic</code></strong> : si <code>jg['ref'] &gt;= 0.10</code>, le site etait deja actif en WT -&gt; <code>Alternative 5'ss / 3'ss</code> ; sinon <code>Cryptic 5'ss / 3'ss</code>.</li>
+                <li><strong>Signe &amp; type</strong> : <code>shift_bp &gt; 0</code> -&gt; <code>+N bp exon extension</code> ; <code>shift_bp &lt; 0</code> -&gt; <code>-N bp exon truncation</code>.</li>
+                <li><strong>Dual cryptic</strong> (<code>l.4139-4154</code>) : si les deux bornes adjacentes sont decalees, calcule <code>net_bp = donor_net + acceptor_net</code>.</li>
+                <li><strong><code>get_phase_tag(nt_delta, is_gain)</code></strong> (<code>l.3780-3787</code>) :
+                  <ul>
+                    <li>Transcrit <code>NR_</code> -&gt; <code>non-coding transcript</code></li>
+                    <li><code>abs(nt_delta) % 3 == 0</code> et gain -&gt; <code>multiple of 3 bp, frame-preserving length; check PTC</code></li>
+                    <li><code>abs(nt_delta) % 3 == 0</code> et perte -&gt; <code>multiple of 3 bp, frame-preserving length</code></li>
+                    <li>Sinon -&gt; <code>not a multiple of 3 bp, frameshift if coding</code></li>
+                  </ul>
+                </li>
+              </ul>
+            </div>
+            <div class="fig-frame" style="margin:0;">
+              <svg viewBox="0 0 420 140" width="100%" style="display:block;">
+                <line x1="20" y1="95" x2="400" y2="95" stroke="#94a3b8" stroke-width="2"></line>
+                <rect x="25" y="79" width="110" height="32" rx="3" fill="#337AB7"></rect>
+                <text x="72" y="99" text-anchor="middle" font-size="10.5" fill="#fff" font-weight="700">Exon 14</text>
+                <!-- Truncation marker -->
+                <rect x="103" y="79" width="32" height="32" fill="#fee2e2" fill-opacity="0.7" stroke="#c53030" stroke-dasharray="3,2"></rect>
+                <!-- Extension marker -->
+                <rect x="135" y="84" width="55" height="22" rx="2" fill="#fed7aa" stroke="#ea580c" stroke-width="1.5"></rect>
+                <text x="162" y="99" text-anchor="middle" font-size="9.5" fill="#9a3412" font-weight="700">+129 bp</text>
+                <rect x="315" y="79" width="80" height="32" rx="3" fill="#337AB7"></rect>
+                <text x="355" y="99" text-anchor="middle" font-size="10.5" fill="#fff" font-weight="700">Exon 15</text>
+                <path d="M 103 79 C 103 24, 315 24, 315 79" fill="none" stroke="#c53030" stroke-width="2"></path>
+                <text x="209" y="34" text-anchor="middle" font-size="9.5" font-weight="700" fill="#c53030">-79 bp truncation (non-3n)</text>
+                <path d="M 190 84 C 190 50, 315 50, 315 79" fill="none" stroke="#ea580c" stroke-width="2"></path>
+                <text x="255" y="61" text-anchor="middle" font-size="9.5" font-weight="700" fill="#ea580c">+129 bp ext. (3n; check PTC)</text>
+              </svg>
+            </div>
+          </div>
+          <div class="code-box collapsed">
+            <div class="code-head">
+              <span class="code-loc">MobiDetailsApp/md_utilities.py:3780-3787 &amp; 4120-4138 - get_phase_tag &amp; Cryptic/Alternative 5'ss</span>
+              <div class="code-actions">
+                <button type="button" class="code-btn" onclick="toggleCode(this)">Afficher</button>
+                <button type="button" class="code-btn" onclick="copyCode(this)">Copier</button>
+              </div>
+            </div>
+            <pre class="code-body">def get_phase_tag(nt_delta, is_gain):
+    if is_non_coding:
+        return 'non-coding transcript'
+    if abs(nt_delta) % 3 == 0:
+        if is_gain:
+            return 'multiple of 3 bp, frame-preserving length; check PTC'
+        return 'multiple of 3 bp, frame-preserving length'
+    return 'not a multiple of 3 bp, frameshift if coding'
+...
+elif acceptor_idx != -1 and acceptor_shift == 0 and donor_idx != -1 and acceptor_idx == donor_idx + 1 and donor_shift:
+    ex_num = tx_exons[donor_idx]['num']
+    shift_bp = donor_shift + donor_ext_adj
+    if shift_bp &gt; 0:
+        kind_txt = '+{0} bp exon extension'.format(shift_bp)
+        kind_short = 'extension'
+    else:
+        kind_txt = '{0} bp exon truncation'.format(shift_bp)
+        kind_short = 'truncation'
+    site_prefix = 'Alternative' if jg['ref'] &gt;= 0.10 else 'Cryptic'
+    site_short = 'alt.' if jg['ref'] &gt;= 0.10 else 'cryptic'
+    feat = '{0} 5\'ss (Exon {1}, {2} bp):'.format(site_prefix, ex_num, _sai2_signed_int(shift_bp))
+    opt_label = "Exon {0} {1} ({2} bp, {3} 5'ss, {4})".format(
+        ex_num, kind_short, _sai2_signed_int(shift_bp), site_short, get_short_phase(shift_bp)
+    )
+    desc = '{0}:{1}-&gt;{2}, {3} at Exon {4} 5\'ss'.format(
+        chrom, jg['dPos'], jg['aPos'], kind_txt, ex_num
+    )
+    phase_tag = get_phase_tag(shift_bp, shift_bp &gt; 0)</pre>
+          </div>
+        </div>
+
+        <!-- TAB 5: Reinforcement, Loss JL, Unannotated, Rule 4 -->
+        <div class="tab-pane" id="r-loss">
+          <div class="grid-2">
+            <div>
+              <h4>Renforcement, Pertes JL (3 niveaux), Non annote &amp; Fallback 1D</h4>
+              <ul>
+                <li><strong>Renforcement canonique (Regle 2d, l.4032-4056)</strong> : <code>donor_shift == 0</code>, <code>acceptor_idx == donor_idx + 1</code>, <code>acceptor_shift == 0</code> -&gt; <code>0 bp change</code>. Verifie aussi une perte d'un site intronique non annote (<code>delta &gt;= 0.10</code>) pour avertir : <code>unannotated intronic site loss - check alternative isoforms</code>.</li>
+                <li><strong>Jonctions gain non annotees (l.4155-4168)</strong> : <code>Novel 3'ss from Exon X:</code>, <code>Novel 5'ss to Exon X:</code> ou <code>Junction gain (dDist-&gt;aDist):</code>.</li>
+                <li><strong>Regle 3 - Pertes <code>JL</code> en 3 niveaux (l.4205-4272)</strong> :
+                  <ol>
+                    <li><code>Canonical loss (Exon i-&gt;Exon i+1):</code> affiche si <code>k == 0 or delta &gt;= 0.10</code>. Si aucun <code>JG &gt;= 0.10</code> n'est couple, teste si l'ancre flanquante depasse <strong><code>32768 bp</code></strong> (<code>+/-32.7 kb</code>) -&gt; note explicite <em>skipping not assessable</em> vs <em>no coupled 2D junction gain &gt;= 0.10</em>.</li>
+                    <li><code>Non-canonical junction loss (Exon i-&gt;Exon j):</code> affiche si <code>k == 0 or delta &gt;= 0.25</code>.</li>
+                    <li><code>Unannotated junction loss (dDist-&gt;aDist):</code> affiche si <code>k == 0 or delta &gt;= 0.25</code>.</li>
+                  </ol>
+                </li>
+                <li><strong>Appariement 1D &lt;-&gt; 2D (<code>match_1d_site</code>, l.3796-3811)</strong> : position exacte (<code>0 bp</code>), type exact, meme signe, et <code>delta &gt;= 0.05</code>.</li>
+                <li><strong>Regle 4 - Fallback 1D seul (l.4298-4317)</strong> : declenche si <code>not outcomes and top_1d is not None</code> (tout <code>delta_val &gt; 0.0</code> sans resultat 2D).</li>
+              </ul>
+            </div>
+            <div class="fig-frame" style="margin:0;">
+              <svg viewBox="0 0 420 155" width="100%" style="display:block;">
+                <text x="12" y="18" font-size="10.5" font-weight="700" fill="#102a43">Garde fenetre +/-32.7 kb sur perte canonique sans JG &gt;= 0.10</text>
+                <line x1="20" y1="68" x2="400" y2="68" stroke="#94a3b8" stroke-width="2"></line>
+                <rect x="24" y="55" width="52" height="26" rx="2" fill="#94a3b8"></rect>
+                <text x="50" y="72" text-anchor="middle" font-size="9.5" fill="#fff">Ex i-1</text>
+                <rect x="195" y="55" width="60" height="26" rx="2" fill="#337AB7"></rect>
+                <text x="225" y="72" text-anchor="middle" font-size="9.5" fill="#fff">Ex i</text>
+                <rect x="330" y="55" width="60" height="26" rx="2" fill="#337AB7"></rect>
+                <text x="360" y="72" text-anchor="middle" font-size="9.5" fill="#fff">Ex i+1</text>
+                <path d="M 255 55 C 255 28, 330 28, 330 55" fill="none" stroke="#c53030" stroke-width="2" stroke-dasharray="4,2"></path>
+                <text x="292" y="34" text-anchor="middle" font-size="9" font-weight="700" fill="#c53030">JL -0.87 (alt=0.0)</text>
+                <line x1="76" y1="98" x2="255" y2="98" stroke="#d97706" stroke-width="1.6"></line>
+                <text x="165" y="113" text-anchor="middle" font-size="9.2" font-weight="700" fill="#92400e">|prev_donor - pos| &gt; 32768 bp</text>
+                <text x="210" y="138" text-anchor="middle" font-size="9.5" fill="#475569">-&gt; "flanking canonical site beyond +/-32.7 kb window - skipping not assessable"</text>
+              </svg>
+            </div>
+          </div>
+          <div class="code-box collapsed">
+            <div class="code-head">
+              <span class="code-loc">MobiDetailsApp/md_utilities.py:4216-4254 &amp; 4300-4317 - Regle 3 (JL + 32.7 kb) &amp; Regle 4 (1D seul)</span>
+              <div class="code-actions">
+                <button type="button" class="code-btn" onclick="toggleCode(this)">Afficher</button>
+                <button type="button" class="code-btn" onclick="copyCode(this)">Copier</button>
+              </div>
+            </div>
+            <pre class="code-body">is_canon = donor_idx != -1 and donor_shift == 0 and acceptor_idx == donor_idx + 1 and acceptor_shift == 0
+is_annot_pair = donor_idx != -1 and donor_shift == 0 and acceptor_idx != -1 and acceptor_shift == 0 and acceptor_idx &gt; donor_idx + 1
+
+extra_note = ''
+if is_canon and not has_gain_010:
+    prev_donor = tx_exons[donor_idx - 1]['c5'] if donor_idx &gt; 0 else None
+    next_acceptor = tx_exons[acceptor_idx + 1]['c3'] if acceptor_idx + 1 &lt; exon_count else None
+    beyond_window = (prev_donor is not None and abs(prev_donor - pos_int) &gt; 32768) or \
+        (next_acceptor is not None and abs(next_acceptor - pos_int) &gt; 32768)
+    if beyond_window:
+        extra_note = ' (flanking canonical site beyond +/-32.7 kb window - skipping not assessable)'
+    else:
+        extra_note = ' (no coupled 2D junction gain &gt;= 0.10 within +/-32.7 kb)'
+
+if is_canon:
+    feat = 'Canonical loss (Exon {0}-&gt;Exon {1}):'.format(
+        tx_exons[donor_idx]['num'], tx_exons[acceptor_idx]['num']
+    )
+    show_in_outcomes = jl['k'] == 0 or jl['delta'] &gt;= 0.10
+elif is_annot_pair:
+    ...
+    show_in_outcomes = jl['k'] == 0 or jl['delta'] &gt;= 0.25
+else:
+    ...
+    show_in_outcomes = jl['k'] == 0 or jl['delta'] &gt;= 0.25
+
+# Regle 4 : Fallback 1D seul (l.4300-4317)
+if not outcomes and top_1d is not None:
+    r4_oid = 'o1' if top_1d['sign'] &gt; 0 else 'l1'
+    rule4_1d_bind = (top_1d['type'], top_1d['gPos'], top_1d['sign'], r4_oid)
+    outcomes.append({
+        'id': r4_oid,
+        'feat': label_map.get(top_1d['short'], '1D {0}:'.format(top_1d['short'])),
+        'jDelta': '-', 'jColor': None, 'jSub': '',
+        'sDelta': top_1d['sTxt'],
+        'sColor': get_splice_predictor_color('spliceai2', top_1d['delta']),
+        'sSub': '({0}, {1})'.format(top_1d['short'], _sai2_signed_int(top_1d['dist'])),
+        'desc': '{0}:{1}, from {2:.2f} to {3:.2f} (no coupled 2D junction delta &gt; 0)'.format(
+            chrom, top_1d['gPos'], top_1d['ref'], top_1d['alt']
+        )
+    })</pre>
+          </div>
+        </div>
+
+        <!-- TAB 6: Clinical anti-noise alerts -->
+        <div class="tab-pane" id="r-alerts">
+          <div class="grid-2">
+            <div class="card card-white">
+              <div class="card-title">A. Alerte brin antisens (ex. MUTYH - / TOE1 +)</div>
+              <ul>
+                <li><strong>SQL <code>otherIds</code></strong> (<code>api.py:782-815</code>) : ajout de <code>, c.strand</code> (l.784) et filtre <code>res_id['gene_symbol'] == external_data['gene']['symbol']</code> sur <code>mapped_canonical</code> (l.813-814) pour qu'un gene canonique antisens ne masque jamais le bouton canonique du gene courant.</li>
+                <li><strong><code>build_spliceai2_antisense_info</code></strong> (<code>md_utilities.py:3401-3445</code>) : si le variant existe deja en base sur <code>opposite_strand</code> -&gt; renvoie <code>mdVariants</code> (liens directs, tries canonique d'abord) et laisse <code>ensgGenes = []</code>.</li>
+                <li>Sinon interroge le cache paresseux <strong><code>protein_coding_genes.tsv</code></strong> (l.3329-3398, coordonnees GENCODE 1-based fermees, invalidation sur <code>st_mtime</code>, strip version <code>ENSG</code>, degradation propre <code>{}</code> si absent) + <code>pseudoVcf</code> GRCh38 copiable.</li>
+              </ul>
+            </div>
+            <div class="card card-white">
+              <div class="card-title">B. Alerte autres transcrits NM_ (&gt;= 0.25, anti-bruit)</div>
+              <ul>
+                <li><strong>Signatures <code>(c3, c5)</code> invariantes aux UTR</strong> (<code>_build_sai2_tx_anchors</code>, l.4523-4564) : deux versions RefSeq ne differant que par la longueur 5'/3' UTR (ex. <code>NM_000245.3</code> vs <code>.4</code> sur <em>MET</em> Exon 14) ont la meme signature -&gt; <strong>zero faux positif</strong>. Une conversion exon terminal <code>(c3, None)</code> &lt;-&gt; interne <code>(c3, c5)</code> (ex. <em>USH2A</em> Exon 21) est detectee.</li>
+                <li><strong>5 declencheurs objectifs</strong> (<code>find_spliceai2_alt_transcripts</code>, l.4567-4889, <code>|delta| &gt;= 0.25</code>) :
+                  <ul>
+                    <li><strong>(a)</strong> Site 2D ou perte 1D (<code>DL/AL</code>) absent de <code>NM_curr</code> mais matchant exactement une borne canonique de <code>NM_alt</code>.</li>
+                    <li><strong>(b1)</strong> Saut d'exon(s) impliquant un exon dont <code>(c3, c5)</code> manque dans <code>NM_curr</code> (ex. <em>MET</em> Exon 10).</li>
+                    <li><strong>(b2)</strong> Site cryptique/decale sur un exon de <code>NM_alt</code> a <code>(c3, c5)</code> distinct.</li>
+                    <li><strong>(b3)</strong> Jonction canonique adjacente sur <code>NM_alt</code> non canonique sur <code>NM_curr</code>.</li>
+                    <li><strong>(b4)</strong> Jonction canonique adjacente touchant un exon flanquant de <code>(c3, c5)</code> distinct (ex. <em>USH2A</em> Ex20-&gt;Ex21).</li>
+                  </ul>
+                </li>
+                <li><strong>Deduplication &amp; priorite</strong> : 1 representant par <code>geom_sig</code>, trie par <code>MANE Select &gt; MANE Plus Clinical &gt; MD canonical &gt; RefSeq Select &gt; version NM &gt; inDb &gt; maxDelta</code> (plafond 5).</li>
+              </ul>
+            </div>
+          </div>
+          <div class="code-box collapsed">
+            <div class="code-head">
+              <span class="code-loc">MobiDetailsApp/md_utilities.py:4533-4556 &amp; 4861-4889 - Signatures (c3, c5) &amp; priorite MANE</span>
+              <div class="code-actions">
+                <button type="button" class="code-btn" onclick="toggleCode(this)">Afficher</button>
+                <button type="button" class="code-btn" onclick="copyCode(this)">Copier</button>
+              </div>
+            </div>
+            <pre class="code-body"># _build_sai2_tx_anchors : signatures (c3, c5) invariantes aux 5'/3' UTR
+for idx, ex in enumerate(raw_exons):
+    c5 = None
+    if idx &lt; exon_count - 1:
+        c5 = ex['end'] + 1 if strand == '+' else ex['start'] - 1
+    c3 = None
+    if idx &gt; 0:
+        c3 = ex['start'] - 1 if strand == '+' else ex['end'] + 1
+    ...
+    exon_sigs.add((c3, c5))
+
+# find_spliceai2_alt_transcripts : deduplication geom_sig &amp; priorite clinique (l.4861-4889)
+priority = (
+    0 if is_mane else 1,
+    0 if is_mane_plus else 1,
+    0 if is_md_canon else 1,
+    0 if is_refseq_sel else 1,
+    -nm_ver,
+    0 if in_db else 1,
+    -round(max_delta, 4),
+    alt_refseq
+)
+prev = best_by_geom.get(geom_sig)
+if prev is None or priority &lt; prev[0]:
+    best_by_geom[geom_sig] = (priority, item)
+ranked = sorted(best_by_geom.values(), key=lambda pair: pair[0])
+return [pair[1] for pair in ranked[:max_transcripts]]</pre>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================================ -->
+      <!-- SECTION 4: CHOIX D'AFFICHAGE - TABLEAUX VS GRAPHIQUE             -->
+      <!-- ================================================================ -->
+      <section class="doc-section" id="sec-4" data-slide="4">
+        <div class="sec-header">
+          <div>
+            <span class="sec-kicker">Section 4</span>
+            <h2 class="sec-title">Choix d'affichage : Tableaux vs Graphique (regle de factualite 100%)</h2>
+          </div>
+          <span class="sec-files">variant.html:1217-1650 | md_utilities.py:4274-4520 | md_variant.js:1676-1736,1994,2330</span>
+        </div>
+
+        <p>
+          L'information est repartie sur 4 surfaces complementaires afin de ne pas surcharger la fiche variant tout en donnant au geneticien un acces immediat aux consequences biologiques, aux scores bruts Top-3 et a la geometrie visuelle.
+        </p>
+
+        <div class="table-wrap">
+          <table class="md-table">
+            <thead>
+              <tr>
+                <th style="width:20%;">Surface UI</th>
+                <th style="width:23%;">Source de donnees</th>
+                <th style="width:32%;">Contenu &amp; formatage</th>
+                <th style="width:25%;">Comportement &amp; garde-fous</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong><code>#splicing_table</code></strong><br><span class="mono">variant.html:1308-1320</span></td>
+                <td><code>external_data.splicingPredictions.spliceai2Summary</code> + <code>spliceai2SummaryColor</code> + <code>spliceai2Top1D</code></td>
+                <td>Ligne <code>spliceAI2 Summary:</code> avec score colore et tag 1D dominant (ex. <code>(DL, +0)</code>, sinon <code>({strand} strand)</code>).</td>
+                <td>Compatible avec le masque auto de table vide (<code>md_variant.js:1676</code> verifie <code>#spliceai2_summary_tr</code> / <code>#no_spliceai2_tr</code>).</td>
+              </tr>
+              <tr>
+                <td><strong><code>#spliceai2_outcomes_table</code></strong><br><span class="mono">variant.html:1357-1379</span></td>
+                <td><code>spliceai2Visual.outcomes</code></td>
+                <td>4 colonnes fixes (<code>34% / 20% / 16% / 30%</code>) : consequence, <code>2D Junction &Delta;</code> + <code>from WT to MT</code>, <code>1D Site &Delta;</code>, description + <strong>cadre en gras</strong>.</td>
+                <td>Export PDF dedie via <code>convert_dt</code> (<code>md_variant.js:1994-1996</code>) avec regex signee <code>/^[+-]?\d(\.\d+)?$/</code> et seuils SpliceAI2.</td>
+              </tr>
+              <tr>
+                <td><strong><code>#spliceai2_full_table</code></strong><br><span class="mono">variant.html:1430,1577-1603</span></td>
+                <td><code>spliceai2Visual.full6</code></td>
+                <td>Panneau repliable (<em>Toggle full SpliceAI2 results</em>) affichant les 6 categories brutes (DG, DL, AG, AL, JG, JL) x Top-3.</td>
+                <td><code>toggle_spliceai2_detailed()</code> (<code>md_variant.js:2330-2337</code>) appelle <code>columns.adjust().responsive.recalc()</code> a l'ouverture depuis <code>display:none</code>.</td>
+              </tr>
+              <tr>
+                <td><strong><code>#sai2_svg</code> (<code>plotData</code>)</strong><br><span class="mono">variant.html:1604-1650</span></td>
+                <td><code>spliceai2Visual.plotData</code> (ou <code>info()</code> si <code>zeroDefault</code>)</td>
+                <td>Exons locaux (<code>+/-45 kb</code>), <code>altJxns</code>, <code>refJxns</code>, <code>sites1D</code>, <code>outcomes</code> (avec <code>optLabel</code> court pour <code>Display:</code>), <code>ref/alt</code> majuscules.</td>
+                <td><code>autoRegion</code> cadre les jonctions <code>&gt;= 0.10</code> (evite qu'un bruit lointain <code>0.01</code> ecrase le zoom initial).</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>Regle d'or : factualite 100% (aucune valeur fabriquee dans le SVG)</h3>
+        <div class="grid-2">
+          <div class="callout callout-green" style="margin:0;">
+            <div class="callout-title">Conventions visuelles strictement factuelles</div>
+            <ul>
+              <li><strong><code>unmeasured: True</code> sur les arcs canoniques</strong> (<code>md_utilities.py:4355-4363</code>, <code>md_variant.js:3339-3341</code>) : toute jonction canonique RefSeq absente du Top-3 TSV est dessinee en <strong>pointille gris <code>#94a3b8</code> sans aucun chiffre</strong> (jamais de faux <code>0.95</code>).</li>
+              <li><strong><code>unmeasured: True</code> sur les sites 1D</strong> (<code>md_utilities.py:4409-4419</code>, <code>md_variant.js:3430-3439</code>) : simple tiret gris sous la ligne <code>0.0</code> (<code>y=292..296.5</code>), jamais de fausse barre. Les vrais sites actifs sont indexes par <code>(type, gPos, sign)</code> pour preserver DG + DL simultanes sur une insertion.</li>
+              <li><strong><code>lostGhost: True</code> &amp; cercle creux a <code>0.0</code></strong> : si une jonction perdue tombe a <code>alt &lt; 0.02</code>, l'arc n'apparait qu'au survol ou a la selection de <code>l1..</code> ; sur la piste 1D, une perte totale est marquee par un cercle blanc creux a <code>0.0</code> (<code>md_variant.js:3459-3462</code>).</li>
+              <li><strong><code>altScale</code> reserve aux exons sautes ou perdant leurs 2 flancs</strong> (<code>md_utilities.py:4276-4295</code>) : derive des ratios TSV <code>max(jl['alt'], maxGain) / jl['ref']</code> borne dans <code>[0.25, 1.0]</code> (ex. <em>MET</em> Exon 14 = <code>0.67/0.87 = 0.77</code> ; Exons 13 et 15 restent a <code>1.0</code>).</li>
+            </ul>
+          </div>
+          <div class="callout callout-sand" style="margin:0;">
+            <div class="callout-title">Securite Jinja2 &amp; integration W3.CSS des panneaux d'alerte</div>
+            <ul>
+              <li><strong>Pourquoi ne pas appeler la macro <code>danger()</code> ?</strong> Dans <code>macros.html:64-74</code>, <code>danger()</code> ouvre <code>{% autoescape false %}</code>. Les panneaux <code>#spliceai2_antisense_alert</code> (<code>w3-pale-red</code>, <code>variant.html:1217-1256</code>) et <code>#spliceai2_alt_tx_alert</code> (<code>w3-sand</code>, <code>variant.html:1380-1406</code>) sont ecrits en <code>&lt;div&gt;</code> W3.CSS directs afin de garder l'autoescaping Jinja2 actif sur tous les champs dynamiques.</li>
+              <li><strong>Pourquoi <code>hgvs_prefix(refseq)|trim</code> ?</strong> La macro <code>hgvs_prefix</code> (<code>macros.html:422-424</code>) n'a pas de trim sur ses balises : <code>|trim</code> evite les espaces parasites (<code>c .3028+1G&gt;A</code>).</li>
+              <li><strong>Bouton <code>Annotate canonical</code></strong> (<code>variant.html:1395</code>) : reutilise de facon securisee le bouton historique <code>#annnotation_launcher</code> (orthographe exacte a 3 <code>n</code>, <code>variant.html:231</code>) en verifiant <code>is(':visible')</code>, en se desactivant contre le double-clic et en scrollant vers <code>#result_display</code>.</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="code-box collapsed">
+          <div class="code-head">
+            <span class="code-loc">MobiDetailsApp/md_utilities.py:4276-4295 &amp; 4355-4363 - Calcul factuel de altScale &amp; unmeasured: True</span>
+            <div class="code-actions">
+              <button type="button" class="code-btn" onclick="toggleCode(this)">Afficher</button>
+              <button type="button" class="code-btn" onclick="copyCode(this)">Copier</button>
+            </div>
+          </div>
+          <pre class="code-body">for idx, exon in enumerate(tx_exons):
+    in_jl = loss_key_map.get((tx_exons[idx - 1]['c5'], exon['c3'])) if idx &gt; 0 else None
+    out_jl = loss_key_map.get((exon['c5'], tx_exons[idx + 1]['c3'])) if idx + 1 &lt; exon_count else None
+    both_flanks_lost = bool(
+        in_jl and out_jl and in_jl['delta'] &gt;= 0.10 and out_jl['delta'] &gt;= 0.10
+    )
+    if not exon['skipDeltas'] and not both_flanks_lost:
+        continue
+    side_retentions = []
+    if in_jl and in_jl['ref'] &gt;= 0.05:
+        in_ratio = max(in_jl['alt'], exon['maxInGain']) / in_jl['ref']
+        side_retentions.append(min(1.0, in_ratio))
+    if out_jl and out_jl['ref'] &gt;= 0.05:
+        out_ratio = max(out_jl['alt'], exon['maxOutGain']) / out_jl['ref']
+        side_retentions.append(min(1.0, out_ratio))
+    if side_retentions:
+        raw_scale = max(side_retentions)
+    else:
+        raw_scale = 1.0 - sum(exon['skipDeltas'])
+    exon['altScale'] = round(max(0.25, min(1.0, raw_scale)), 3)
+...
+elif not already_gained:
+    ref_jxns.append({
+        'd': donor_canon, 'a': acceptor_canon, 'score': None, 'oid': '',
+        'unmeasured': True, 'desc': 'Annotated RefSeq junction ({0})'.format(canon_label)
+    })
+    alt_jxns.append({
+        'd': donor_canon, 'a': acceptor_canon, 'score': None, 'oid': '',
+        'unmeasured': True, 'desc': 'Annotated RefSeq junction ({0})'.format(canon_label)
+    })</pre>
+        </div>
+
+        <div class="code-box collapsed">
+          <div class="code-head">
+            <span class="code-loc">MobiDetailsApp/static/javascript/md_variant.js:1703-1725 &amp; 2330-2337 - Export PDF &amp; Toggle DataTables</span>
+            <div class="code-actions">
+              <button type="button" class="code-btn" onclick="toggleCode(this)">Afficher</button>
+              <button type="button" class="code-btn" onclick="copyCode(this)">Copier</button>
+            </div>
+          </div>
+          <pre class="code-body">var row_feat = (data.body[i] &amp;&amp; data.body[i][0]) ? String(data.body[i][0]) : '';
+var is_sai2_row = row_feat.indexOf('spliceAI2') !== -1;
+...
+else if (table_title === 'dbscSNV, SpliceAI and AbSplice' || table_title === 'SpliceAI2 predicted outcomes'){
+  var split_str = d.split(" ");
+  var re_sai2 = /^[+-]?\d(\.\d+)?$/;
+  var totest = Math.abs(parseFloat(split_str[0]));
+  if (is_sai2_row) {
+    if (!isNaN(totest) &amp;&amp; re_sai2.test(split_str[0])) {
+      if (totest &lt;= 0.1) {color_style = '#00A020'}
+      else if (totest &gt; 0.5) {color_style = '#FF0000'}
+      else if (totest &gt; 0.25) {color_style = '#FF6020'}
+      else if (totest &gt; 0.1) {color_style = '#FFA020'}
+    }
+  }
+}
+
+function toggle_spliceai2_detailed() {
+  var panel = $('#spliceai2_detailed');
+  panel.toggle();
+  // recalculate DataTables Responsive column widths when revealed from display:none
+  if (panel.is(':visible') &amp;&amp; $.fn.DataTable.isDataTable('#spliceai2_full_table')) {
+    $('#spliceai2_full_table').DataTable().columns.adjust().responsive.recalc();
+  }
+}</pre>
+        </div>
+      </section>
+
+      <!-- ================================================================ -->
+      <!-- SECTION 5: FONCTIONS JS CLES & PISTE NUCLEOTIDIQUE A C G T       -->
+      <!-- ================================================================ -->
+      <section class="doc-section" id="sec-5" data-slide="5">
+        <div class="sec-header">
+          <div>
+            <span class="sec-kicker">Section 5</span>
+            <h2 class="sec-title">Fonctions JS cles du moteur Sashimi SVG &amp; piste A C G T</h2>
+          </div>
+          <span class="sec-files">md_variant.js:2156-4042 | ajax.py:3196-3248 | md.css:137-277</span>
+        </div>
+
+        <p>
+          Tout le moteur graphique est ecrit en <strong>JavaScript ES5 strict</strong> (<code>var</code>, <code>function</code>, zero <code>let</code>/<code>const</code>/<code>=&gt;</code>/backticks, verifie par assertion statique dans <code>tests/test_spliceai2_acgt_js.js:23-25</code>) sur un <code>viewBox="0 0 980 386"</code> (<code>SAI2_X_LEFT = 64</code>, <code>SAI2_X_RIGHT = 956</code>, <code>SAI2_PLOT_W = 892</code>).
+        </p>
+
+        <h3>5.1 Carte globale monotone <code>build_sai2_coord_map</code> : pourquoi elle elimine les sauts au pan</h3>
+        <div class="grid-2">
+          <div class="fig-frame" style="margin:0;">
+            <svg viewBox="0 0 450 170" width="100%" style="display:block;">
+              <rect x="8" y="8" width="434" height="70" rx="4" fill="#ffecec" stroke="#c53030"></rect>
+              <text x="18" y="25" font-size="10.5" font-weight="700" fill="#991b1b">Approche naive (compression locale au viewport) : SAUT ELASTIQUE</text>
+              <text x="18" y="42" font-size="9.5" fill="#7f1d1d">Quand un exon entre ou sort du cadre pendant le drag, les poids</text>
+              <text x="18" y="56" font-size="9.5" fill="#7f1d1d">relatifs des introns visibles changent -&gt; la figure "rebondit" sous la souris.</text>
+
+              <rect x="8" y="88" width="434" height="74" rx="4" fill="#ebfaee" stroke="#15803d"></rect>
+              <text x="18" y="105" font-size="10.5" font-weight="700" fill="#166534">Solution MobiDetails : carte globale u(g) &lt;-&gt; g(u) figee a l'init</text>
+              <text x="18" y="122" font-size="9.5" fill="#14532d">1. Segments uncomp (pente 1:1) : exons &lt;=400 bp +/-55 bp, bords exons geants,</text>
+              <text x="18" y="135" font-size="9.5" fill="#14532d">   bulle variant [pos-55, var_end+55], sites 1D +/-40 bp, ancres 2D +/-30 bp.</text>
+              <text x="18" y="149" font-size="9.5" fill="#14532d">2. Introns/interieurs geants : log10 constant -&gt; pan 1:1 rigide O(log N) !</text>
+            </svg>
+          </div>
+          <div class="card card-white">
+            <div class="card-title">Formules exactes de <code>build_sai2_coord_map</code> &amp; pan/zoom</div>
+            <ul>
+              <li><code>intron_comp</code> : <code>w = min(bp, base + 40 * log10(max(10, bp)))</code> avec <code>base = exons.length &gt; 8 ? 145 : 200</code> (<code>md_variant.js:2531-2549</code>).</li>
+              <li><code>exon_comp</code> (interieur sans evenement des exons &gt; 400 bp) : <code>w = min(bp, 220 + 60 * log10(max(10, bp)))</code>.</li>
+              <li><strong>Retournement 5'-&gt;3' brin <code>-</code></strong> (<code>build_spliceai2_scale</code>, l.2979,2997) : <code>is_flipped = is_compressed &amp;&amp; data.strand === '-'</code> -&gt; <code>x_left + x_right - forward_map(g)</code>.</li>
+              <li><strong>Drag 60 fps</strong> (l.2744-2772) : decale en espace <code>u</code> (comprime) ou <code>g</code> (genomique) avec <code>sign = is_flipped ? +1 : -1</code>, classe <code>.sai2-dragging</code> (<code>pointer-events: none !important</code>) et rendu unique par frame via <code>requestAnimationFrame</code>.</li>
+            </ul>
+          </div>
+        </div>
+
+        <h3>5.2 Geometrie Sashimi : <code>&lt;clipPath&gt;</code>, ancres d'angles, Bezier exacte, tiers &amp; export SVG</h3>
+        <div class="grid-2">
+          <div>
+            <ul>
+              <li><strong><code>&lt;clipPath id="sai2_plot_clip"&gt;</code></strong> (<code>l.3103</code>) : cadre <code>x=64..956, y=18..386</code>. Les boites <code>exon_boxes</code> / <code>ext_boxes</code> sont calculees pour <strong>tous</strong> les exons (meme hors ecran) : un arc sortant du cadre continue naturellement vers l'angle reel de l'exon hors-champ sans se coller au bord.</li>
+              <li><strong><code>resolve_corner_anchor(g_pos, sw_num, j_oid)</code></strong> (<code>l.3235-3271</code>) : choisit le bord gauche/droit en coordonnees genomiques (<code>is_g_end</code> puis inversion si <code>flipped</code>) avec rentree d'un demi-trait <code>inset = min(sw_num/2, box_w/2)</code>.</li>
+              <li><strong>Formule exacte du sommet Bezier cubique</strong> (<code>l.3301-3312</code>) : pour <code>M px1,y1 C px1,cy px2,cy px2,y2</code>, on a <code>B_y(0.5) = 0.125*(y1 + y2) + 0.75*cy</code>. Pour toucher <code>apex_y</code> exactement meme quand <code>y1 != y2</code> (exon saute ou extension) :
+                <br><code>cy = (apex_y - 0.125 * (y1 + y2)) / 0.75</code>.
+              </li>
+              <li><strong>Empilement &amp; badges visibles</strong> : <code>assign_sai2_tiers</code> (l.3035-3064) fige 3 niveaux <code>{0,1,2}</code> a l'init par coloriage glouton (les arcs ne sautent jamais d'etage au zoom). Si un arc est coupe par le bord, <code>sai2_solve_bezier_t</code> (l.3014-3028) inverse <code>x(t) = 3t^2 - 2t^3</code> en 8 iterations de dichotomie pour recentrer son badge sur la portion visible.</li>
+              <li><strong>Export SVG (<code>download_spliceai2_svg</code>, l.2911-2972)</strong> : clone le SVG en <code>980 x 400</code> (<code>SAI2_EXPORT_H = 400</code>), ajoute un fond blanc <code>#ffffff</code> et un filigrane discret <code>MobiDetails - SpliceAI2 Visual</code> a <code>x="956" y="393"</code> uniquement dans le fichier telecharge.</li>
+            </ul>
+          </div>
+          <div class="fig-frame" style="margin:0;">
+            <svg viewBox="0 0 430 190" width="100%" style="display:block;" aria-label="Schema geometrique de l'arc Bezier cubique">
+              <rect x="20" y="135" width="75" height="32" rx="3" fill="#337AB7"></rect>
+              <text x="57" y="155" text-anchor="middle" font-size="10" fill="#fff" font-weight="700">Exon 13</text>
+              <rect x="330" y="147" width="80" height="20" rx="3" fill="#93c5fd" stroke="#337AB7"></rect>
+              <text x="370" y="161" text-anchor="middle" font-size="9.5" fill="#1e3a5f" font-weight="700">Exon (y2 &gt; y1)</text>
+
+              <!-- Control lines -->
+              <line x1="94" y1="135" x2="94" y2="24" stroke="#94a3b8" stroke-dasharray="3,3"></line>
+              <line x1="331" y1="147" x2="331" y2="24" stroke="#94a3b8" stroke-dasharray="3,3"></line>
+              <line x1="94" y1="24" x2="331" y2="24" stroke="#94a3b8" stroke-dasharray="3,3"></line>
+              <circle cx="94" cy="24" r="3.5" fill="#64748b"></circle>
+              <circle cx="331" cy="24" r="3.5" fill="#64748b"></circle>
+              <text x="212" y="18" text-anchor="middle" font-size="9.5" fill="#475569">Points de controle (px1, cy) et (px2, cy)</text>
+
+              <!-- Cubic Bezier -->
+              <path d="M 94 135 C 94 24, 331 24, 331 147" fill="none" stroke="#c53030" stroke-width="2.6"></path>
+              <!-- Apex line -->
+              <line x1="50" y1="53.25" x2="380" y2="53.25" stroke="#2196F3" stroke-dasharray="4,2"></line>
+              <circle cx="212.5" cy="53.25" r="4.5" fill="#2196F3"></circle>
+              <text x="212" y="72" text-anchor="middle" font-size="10" font-weight="700" fill="#1e40af">B(0.5) = apex_y exact</text>
+              <text x="212" y="88" text-anchor="middle" font-size="9.8" font-family="Consolas,monospace" fill="#102a43">cy = (apex_y - 0.125*(y1 + y2)) / 0.75</text>
+
+              <circle cx="94" cy="135" r="3.5" fill="#15803d"></circle>
+              <text x="114" y="132" font-size="9" fill="#15803d">(px1, y1)</text>
+              <circle cx="331" cy="147" r="3.5" fill="#15803d"></circle>
+              <text x="292" y="144" font-size="9" fill="#15803d">(px2, y2)</text>
+            </svg>
+            <div class="fig-caption">
+              <strong>Figure 5.1 :</strong> Tangentes verticales aux pieds et sommet exact <code>apex_y</code> meme lorsque les deux exons ont des hauteurs differentes (<code>y1 != y2</code>).
+            </div>
+          </div>
+        </div>
+
+        <div class="code-box collapsed">
+          <div class="code-head">
+            <span class="code-loc">MobiDetailsApp/static/javascript/md_variant.js:3235-3257, 3301-3313 &amp; 3014-3028 - Ancres, Bezier &amp; dichotomie</span>
+            <div class="code-actions">
+              <button type="button" class="code-btn" onclick="toggleCode(this)">Afficher</button>
+              <button type="button" class="code-btn" onclick="copyCode(this)">Copier</button>
+            </div>
+          </div>
+          <pre class="code-body">function resolve_corner_anchor(g_pos, sw_num, j_oid) {
+  function snap_box(box) {
+    var box_w = Math.max(1, box.pxR - box.pxL);
+    var inset = Math.min(sw_num * 0.5, box_w * 0.5);
+    var is_g_end = Math.abs(g_pos - box.gEnd) &lt;= Math.abs(g_pos - box.gStart);
+    var use_right = x_of.flipped ? !is_g_end : is_g_end;
+    return { x: use_right ? (box.pxR - inset) : (box.pxL + inset), y: box.yTop };
+  }
+  ...
+}
+
+// cubic Bezier control y solved so midpoint B(0.5) hits apex_y exactly
+var cy = (apex_y - 0.125 * (y1 + y2)) / 0.75;
+
+// Invert x(t) = 3t^2 - 2t^3 on [0, 1] to place badge on visible arc portion
+function sai2_solve_bezier_t(frac) {
+  var f = Math.max(0, Math.min(1, frac));
+  var lo = 0, hi = 1;
+  for (var iter = 0; iter &lt; 8; iter++) {
+    var mid = (lo + hi) * 0.5;
+    if (mid * mid * (3 - 2 * mid) &lt; f) { lo = mid; } else { hi = mid; }
+  }
+  return (lo + hi) * 0.5;
+}</pre>
+        </div>
+
+        <h3>5.3 Piste nucleotidique <code>A C G T</code> a la demande (Option B : <code>POST /spliceai2_seq</code>)</h3>
+        <div class="grid-2">
+          <div class="card card-white">
+            <div class="card-title">Endpoint backend <code>POST /spliceai2_seq</code> (<code>ajax.py:3196-3248</code>)</div>
+            <ul>
+              <li><strong>Zero PostgreSQL</strong>, protege automatiquement par <code>CSRFProtect</code> (<code>GET</code> -&gt; HTTP <code>405</code>, absence de token -&gt; <code>400</code>).</li>
+              <li><strong>Validation regex stricte</strong> : <code>chrom</code> dans <code>1..22, X, Y, M</code>, <code>start/end</code> entiers positifs, fenetre <strong><code>&lt;= 600 bp</code></strong> (<code>400</code> sinon).</li>
+              <li><strong>Lecture 0-based <code>hg38.2bit</code></strong> via <code>twobitreader.TwoBitFile</code> : <code>current_chrom[start_int - 1 : clamped_end].upper()</code>, clamp a <code>chrom_len</code>, fermeture garantie dans <code>finally</code> (<code>.close()</code> ou <code>._file_handle.close()</code>).</li>
+              <li>Degradation propre : <code>503</code> si <code>hg38.2bit</code> absent/illisible, <code>404</code> si chromosome inconnu.</li>
+            </ul>
+          </div>
+          <div class="card card-white">
+            <div class="card-title">Client JS, cache 500 bp &amp; garde-fou REF strict</div>
+            <ul>
+              <li><strong>Filtrage par segment <code>&gt;= 7.5 px/bp</code></strong> (<code>sai2_compute_seq_segments</code>, l.3614-3645) : calcule <code>px_per_u * seg.slope</code> segment par segment. Les zones non comprimees affichent <code>A/C/G/T</code> (palette IGV), les introns comprimes adjacents affichent une bande sobre <code>#f1f5f9</code> <code>···</code>. Le bouton <strong><code>&plusmn;45 bp</code></strong> zoome a ~9.9 px/bp autour du variant (toujours en zone 1:1).</li>
+              <li><strong>Cache deterministe par chunks de 500 bp</strong> : debounce <code>90 ms</code> (drag) / <code>30 ms</code> (repos), anti-doublon <code>seq_inflight</code>, protection <code>seq_epoch</code>, header <code>X-CSRFToken</code> par requete (sans muter <code>$.ajaxSetup</code>), verrou <code>503</code> permanent, cooldown <code>10 s</code> sur erreur reseau.</li>
+              <li><strong>Verification stricte <code>REF</code> avant tout rendu</strong> (<code>sai2_required_ref_chunks</code> &amp; <code>sai2_verify_ref_against_cache</code>, l.2244-2275) : verifie toutes les bases de <code>data.ref</code> (meme a cheval sur la frontiere 500/501). En cas de <code>mismatch</code> -&gt; piste desactivee avec message explicite.</li>
+            </ul>
+          </div>
+        </div>
+
+        <h4>Demonstrateur interactif : preuve d'orientation brin <code>+</code> / <code>-</code> (<code>AC/CT -&gt; GT/AG</code>) &amp; indels <code>revcomp</code></h4>
+        <p>
+          L'API renvoie toujours la sequence GRCh38 brin <code>(+)</code>. Cliquez sur les 3 modes pour verifier comment la piste <code>A C G T</code> reste 100% coherente avec l'axe X et les dinucleotides canoniques d'epissage :
+        </p>
+
+        <div class="tab-bar" id="strand_demo_bar">
+          <button type="button" class="tab-btn active" data-demo="plus">Gene (+) - Compressed / Genomic</button>
+          <button type="button" class="tab-btn" data-demo="minus_genomic">Gene (-) - True Genomic Scale</button>
+          <button type="button" class="tab-btn" data-demo="minus_flipped">Gene (-) - Compressed View (retourne 5'-&gt;3')</button>
+        </div>
+        <div class="tsv-detail-panel" id="strand_demo_panel">
+          <!-- Populated dynamically by JS -->
+        </div>
+
+        <div class="code-box collapsed">
+          <div class="code-head">
+            <span class="code-loc">MobiDetailsApp/ajax.py:3196-3248 - Endpoint POST /spliceai2_seq</span>
+            <div class="code-actions">
+              <button type="button" class="code-btn" onclick="toggleCode(this)">Afficher</button>
+              <button type="button" class="code-btn" onclick="copyCode(this)">Copier</button>
+            </div>
+          </div>
+          <pre class="code-body">@bp.route('/spliceai2_seq', methods=['POST'])
+def spliceai2_seq():
+    chrom_raw = request.form.get('chrom', '').strip()
+    start_raw = request.form.get('start', '').strip()
+    end_raw = request.form.get('end', '').strip()
+    if not (
+        re.match(r'^(?:[1-9]|1[0-9]|2[0-2]|X|Y|M)\Z', chrom_raw) and
+        re.match(r'^[1-9]\d{0,9}\Z', start_raw) and
+        re.match(r'^[1-9]\d{0,9}\Z', end_raw)
+    ):
+        return jsonify({'error': 'Invalid chromosome or coordinate parameters'}), 400
+    start_int = int(start_raw)
+    end_int = int(end_raw)
+    if start_int &lt; 1 or end_int &lt; start_int:
+        return jsonify({'error': 'Invalid coordinate range'}), 400
+    if (end_int - start_int + 1) &gt; 600:
+        return jsonify({'error': 'Requested window exceeds 600 bp limit'}), 400
+    two_bit_path = '{0}.2bit'.format(
+        md_utilities.local_files['human_genome_hg38']['abs_path']
+    )
+    if not os.path.isfile(two_bit_path):
+        return jsonify({'error': 'GRCh38 2bit reference genome unavailable'}), 503
+    genome = None
+    try:
+        genome = twobitreader.TwoBitFile(two_bit_path)
+        chr_key = 'chr{0}'.format(chrom_raw)
+        if chr_key not in genome:
+            return jsonify({'error': 'Chromosome not found in GRCh38 2bit'}), 404
+        current_chrom = genome[chr_key]
+        chrom_len = len(current_chrom)
+        if start_int &gt; chrom_len:
+            return jsonify({'error': 'Start coordinate exceeds chromosome length'}), 400
+        clamped_end = min(end_int, chrom_len)
+        seq = current_chrom[start_int - 1:clamped_end].upper()
+        if len(seq) != (clamped_end - start_int + 1):
+            return jsonify({'error': 'Unexpected sequence length returned'}), 500
+        return jsonify({'chrom': chrom_raw, 'start': start_int, 'end': clamped_end, 'seq': seq})
+    except Exception:
+        return jsonify({'error': 'GRCh38 2bit reference genome unavailable'}), 503
+    finally:
+        if genome is not None:
+            try:
+                if hasattr(genome, 'close'):
+                    genome.close()
+                elif getattr(genome, '_file_handle', None) is not None:
+                    genome._file_handle.close()
+            except Exception:
+                pass</pre>
+        </div>
+
+        <div class="code-box collapsed">
+          <div class="code-head">
+            <span class="code-loc">MobiDetailsApp/static/javascript/md_variant.js:2244-2275 &amp; 3614-3645 - Verification REF &amp; gating &gt;= 7.5 px/bp</span>
+            <div class="code-actions">
+              <button type="button" class="code-btn" onclick="toggleCode(this)">Afficher</button>
+              <button type="button" class="code-btn" onclick="copyCode(this)">Copier</button>
+            </div>
+          </div>
+          <pre class="code-body">function sai2_verify_ref_against_cache(pos, ref_str, cache) {
+  var expected = String(ref_str || '').toUpperCase().replace(/\s+/g, '');
+  if (!expected || typeof pos !== 'number' || isNaN(pos) || pos &lt; 1) {
+    return 'invalid_ref';
+  }
+  var check_len = Math.min(expected.length, SAI2_SEQ_CHUNK_SIZE);
+  for (var k = 0; k &lt; check_len; k++) {
+    var base = sai2_lookup_cached_base(pos + k, cache);
+    if (base === undefined) {
+      return 'pending';
+    }
+    if (base === null || base.toUpperCase() !== expected.charAt(k)) {
+      return 'mismatch';
+    }
+  }
+  return 'ok';
+}
+
+// Per-segment &gt;= 7.5 px/bp gating (sai2_compute_seq_segments, l.3614-3645)
+var px_per_u = SAI2_PLOT_W / Math.max(1e-6, u_max - u_min);
+for (var i = 0; i &lt; segs.length; i++) {
+  var seg = segs[i];
+  ...
+  var seg_px_per_bp = px_per_u * seg.slope;
+  if (seg_px_per_bp &gt;= SAI2_SEQ_MIN_PX_PER_BP) {
+    eligible.push({ s: g_lo, e: g_hi, pxPerBp: seg_px_per_bp });
+  }
+  else {
+    compressed.push({ s: vis_s, e: vis_e, pxPerBp: seg_px_per_bp });
+  }
+}</pre>
+        </div>
+      </section>
+
+      <!-- ================================================================ -->
+      <!-- SECTION 6: GUIDE DE RELECTURE, TESTS (38/38) & PR ATOMIQUES      -->
+      <!-- ================================================================ -->
+      <section class="doc-section" id="sec-6" data-slide="6">
+        <div class="sec-header">
+          <div>
+            <span class="sec-kicker">Section 6</span>
+            <h2 class="sec-title">Guide de relecture des diffs, tests (38/38) &amp; decoupage PR atomiques</h2>
+          </div>
+          <span class="sec-files">git diff d38ec39..HEAD : 12 files, +6091 / -65</span>
+        </div>
+
+        <h3>6.1 Carte des fichiers a relire (ordre recommande)</h3>
+        <div class="table-wrap">
+          <table class="md-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Fichier</th>
+                <th>Diff vs <code>d38ec39</code></th>
+                <th>Points cles a verifier en relecture</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>1</td>
+                <td><code>MobiDetailsApp/sql/md_resources.yaml</code></td>
+                <td><span class="badge b-green">+1</span></td>
+                <td>Ajout <code>urls.ensembl_g</code> pour les liens Ensembl de l'alerte antisens.</td>
+              </tr>
+              <tr>
+                <td>2</td>
+                <td><code>MobiDetailsApp/md_utilities.py</code></td>
+                <td><span class="badge b-blue">+1634</span></td>
+                <td>Tabix strand-aware, cache <code>protein_coding_genes.tsv</code>, 1-open <code>{GENE}.json</code>, <code>parse_spliceai2_record</code>, <code>find_spliceai2_alt_transcripts</code>. <strong>Retirer les 2 hunks <code>mddev</code> (l.800-803 et l.6007).</strong></td>
+              </tr>
+              <tr>
+                <td>3</td>
+                <td><code>MobiDetailsApp/api.py</code></td>
+                <td><span class="badge b-blue">+142</span></td>
+                <td>5 cles <code>internal_data</code>, <code>c.strand</code> + fix <code>mapped_canonical</code> dans <code>otherIds</code>, bloc <code># SpliceAI2</code> (l.1679-1792).</td>
+              </tr>
+              <tr>
+                <td>4</td>
+                <td><code>MobiDetailsApp/ajax.py</code></td>
+                <td><span class="badge b-green">+61 / -1</span></td>
+                <td>Endpoint <code>POST /spliceai2_seq</code> (l.3196-3248), regex, CSRF, <code>&lt;= 600 bp</code>, <code>twobitreader</code>.</td>
+              </tr>
+              <tr>
+                <td>5</td>
+                <td><code>MobiDetailsApp/templates/md/variant.html</code> &amp; <code>base.html</code></td>
+                <td><span class="badge b-blue">+211 / -1</span></td>
+                <td>Alertes auto-echappees, tableaux <code>#spliceai2_outcomes_table</code> / <code>#spliceai2_full_table</code>, <code>#sai2_visual_block</code>, cache-busting <code>md.css?20261211</code>.</td>
+              </tr>
+              <tr>
+                <td>6</td>
+                <td><code>MobiDetailsApp/static/styles/md.css</code></td>
+                <td><span class="badge b-blue">+143</span></td>
+                <td>Styles sobres W3.CSS pour <code>#sai2_toolbar</code>, <code>#sai2_plot_wrap</code>, <code>.sai2-dragging</code>, <code>#spliceai2_outcomes_table</code>, <code>.sai2-seq-base</code>.</td>
+              </tr>
+              <tr>
+                <td>7</td>
+                <td><code>MobiDetailsApp/static/javascript/md_variant.js</code></td>
+                <td><span class="badge b-blue">+1918</span></td>
+                <td>Export PDF <code>convert_dt</code>, moteur Sashimi ES5 strict (l.2156-4042), piste <code>A C G T</code> + cache 500 bp + controle <code>REF</code>.</td>
+              </tr>
+              <tr>
+                <td>8</td>
+                <td><code>tests/test_md_utilities.py</code>, <code>test_spliceai2_seq.py</code>, <code>test_spliceai2_acgt_js.js</code></td>
+                <td><span class="badge b-green">+1832</span></td>
+                <td>38 tests autonomes couvrant backend, API AJAX, CSRF et rendu JS/SVG.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>6.2 Suite de tests automatises (38 / 38 tests autonomes)</h3>
+        <div class="grid-3">
+          <div class="card card-white">
+            <div class="kpi-num">6 tests Python</div>
+            <div class="card-title"><code>tests/test_md_utilities.py</code></div>
+            <ul>
+              <li>Brin <code>-</code>, saut d'exon 2, cryptique +12 bp, <code>altScale</code>, <code>unmeasured</code></li>
+              <li>Pseudo-exon +96 bp, garde-fous, intra-insertion, indel +4-1=+3 bp, fenetre 32.7 kb</li>
+              <li>Vraie ligne tabix <em>MET</em> Exon 14 (<code>altScale = 0.77</code>, <code>plotData.ref/alt</code>)</li>
+              <li>Antisens <em>MUTYH/TOE1</em>, cache <code>mtime</code>, <code>MT -&gt; chrM</code></li>
+              <li>Single-open <code>{GENE}.json</code> (1 seul <code>open()</code>)</li>
+              <li>Autres <code>NM_</code> anti-bruit (UTR) &amp; declencheurs <code>a, b1-b4</code></li>
+            </ul>
+          </div>
+          <div class="card card-white">
+            <div class="kpi-num">22 tests pytest</div>
+            <div class="card-title"><code>tests/test_spliceai2_seq.py</code></div>
+            <ul>
+              <li>Zero PostgreSQL, zero <code>/data/MobiDetails</code></li>
+              <li><code>GET</code> -&gt; 405, absence <code>@csrf.exempt</code> + CSRF 400</li>
+              <li>Validation regex <code>chrom</code> / <code>start</code> / <code>end</code> / <code>&gt; 600 bp</code> -&gt; 400</li>
+              <li>Tranche exacte 0-based <code>twobitreader</code>, clamp fin de chromosome</li>
+              <li>Fermeture <code>.close()</code> / <code>._file_handle.close()</code>, 404 / 503</li>
+              <li>Exposition <code>plotData.ref/alt</code> en majuscules</li>
+            </ul>
+          </div>
+          <div class="card card-white">
+            <div class="kpi-num">10 tests Node.js</div>
+            <div class="card-title"><code>tests/test_spliceai2_acgt_js.js</code></div>
+            <ul>
+              <li>Assertion ES5 strict (zero <code>let/const/=&gt;/`</code>)</li>
+              <li>Couleurs IGV, brin <code>+</code> et brin <code>-</code> retourne (<code>GT/AG</code>)</li>
+              <li>Brin <code>-</code> <code>True Genomic Scale</code> (<code>AC/CT</code> non complementes)</li>
+              <li>Gating <code>&gt;= 7.5 px/bp</code> + bande comprimee <code>···</code></li>
+              <li><code>&plusmn;45 bp</code> 100% 1:1 (intron profond &amp; deletion 30 bp)</li>
+              <li>Verification <code>REF</code> sur frontiere 500 bp, indels <code>revcomp</code>, cache/CSRF/503, export SVG <code>980x400</code></li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="code-box">
+          <div class="code-head">
+            <span class="code-loc">Commandes de verification reproductibles (zero dependance npm / zero DB pour les suites isolees)</span>
+            <div class="code-actions">
+              <button type="button" class="code-btn" onclick="toggleCode(this)">Masquer</button>
+              <button type="button" class="code-btn" onclick="copyCode(this)">Copier</button>
+            </div>
+          </div>
+          <pre class="code-body"># 1. Verification syntaxique JS
+node --check MobiDetailsApp/static/javascript/md_variant.js
+
+# 2. Tests unitaires JS piste A C G T &amp; SVG (10/10)
+node tests/test_spliceai2_acgt_js.js
+
+# 3. Tests unitaires Flask POST /spliceai2_seq (22/22, zero DB)
+pytest --noconftest tests/test_spliceai2_seq.py -v
+
+# 4. Tests unitaires Python SpliceAI2 (sur mddev avec le venv MobiDetails : 11 historiques + 6 nouveaux)
+PYTHONPATH=. ./venv/bin/pytest tests/test_md_utilities.py -k "SpliceAI2 or spliceai2 or vv_json" -v</pre>
+        </div>
+
+        <h3>6.3 Strategie PR propre vers <code>vidboda/MobiDetails@master</code></h3>
+        <div class="callout callout-red">
+          <div class="callout-title">Etape 0 obligatoire : repartir proprement de <code>origin/master</code> (<code>d38ec39</code>) SANS <code>0cd3b58</code> ni <code>28ad8ee</code></div>
+          <p style="margin-bottom:0;">
+            Verifiez que les deux hunks <code>mddev</code>-only (<code>md_utilities.py:800-803</code> <code>except tabix.TabixError</code> et <code>md_utilities.py:6007-6009</code> <code>PermissionError</code>) sont absents du diff final avant ouverture de la PR.
+          </p>
+        </div>
+
+        <div class="grid-3">
+          <div class="card card-white">
+            <div class="card-title"><span class="badge b-blue">Commit 1</span> Backend SpliceAI2 core &amp; alertes</div>
+            <p><code>md_resources.yaml</code>, <code>md_utilities.py</code> (hors <code>0cd3b58</code>/<code>28ad8ee</code>), <code>api.py</code>, <code>tests/test_md_utilities.py</code>.</p>
+            <p class="mono" style="font-size:11px;color:#57606a;">Relecture autonome des regles biologiques et contrats JSON.</p>
+          </div>
+          <div class="card card-white">
+            <div class="card-title"><span class="badge b-blue">Commit 2</span> UI tableaux, alertes &amp; Sashimi SVG</div>
+            <p><code>variant.html</code>, <code>base.html</code>, <code>md.css</code>, <code>md_variant.js</code> (export PDF + moteur Sashimi SVG).</p>
+            <p class="mono" style="font-size:11px;color:#57606a;">Relecture de l'interface clinique et du rendu vectoriel.</p>
+          </div>
+          <div class="card card-white">
+            <div class="card-title"><span class="badge b-green">Commit 3</span> Piste nucleotidique A C G T (Option B)</div>
+            <p><code>ajax.py</code> (<code>POST /spliceai2_seq</code>), champs <code>ref/alt</code> dans <code>plotData</code>, section ACGT de <code>md_variant.js</code> / <code>variant.html</code> / <code>md.css</code>, <code>test_spliceai2_seq.py</code>, <code>test_spliceai2_acgt_js.js</code>.</p>
+          </div>
+        </div>
+      </section>
+
+      <div class="slide-footer-nav" id="slide_footer_nav">
+        <button type="button" class="nav-btn" id="btn_prev_bot" onclick="stepSlide(-1)">&larr; Section precedente</button>
+        <span class="slide-counter" id="slide_counter_bot">1 / 7</span>
+        <button type="button" class="nav-btn" id="btn_next_bot" onclick="stepSlide(1)">Section suivante &rarr;</button>
+      </div>
+
+    </div>
+  </main>
+</div>
+
+<script>
+(function() {
+  'use strict';
+
+  /* =====================================================================
+     1. Reading Mode ("Vue continue" vs "Mode diapositive") + TOC sync
+     ===================================================================== */
+  var sections = Array.prototype.slice.call(document.querySelectorAll('.doc-section'));
+  var tocLinks = Array.prototype.slice.call(document.querySelectorAll('.toc-link'));
+  var readingMode = 'scroll';
+  var currentSlide = 0;
+
+  function updateTocActive(idx) {
+    for (var i = 0; i < tocLinks.length; i++) {
+      if (i === idx) {
+        tocLinks[i].classList.add('active');
+      } else {
+        tocLinks[i].classList.remove('active');
+      }
+    }
+  }
+
+  function updateSlideView() {
+    for (var i = 0; i < sections.length; i++) {
+      if (i === currentSlide) {
+        sections[i].classList.add('slide-active');
+      } else {
+        sections[i].classList.remove('slide-active');
+      }
+    }
+    var txt = (currentSlide + 1) + ' / ' + sections.length;
+    document.getElementById('slide_counter').textContent = txt;
+    document.getElementById('slide_counter_bot').textContent = txt;
+    var atStart = currentSlide === 0;
+    var atEnd = currentSlide === sections.length - 1;
+    document.getElementById('btn_prev_top').disabled = atStart;
+    document.getElementById('btn_prev_bot').disabled = atStart;
+    document.getElementById('btn_next_top').disabled = atEnd;
+    document.getElementById('btn_next_bot').disabled = atEnd;
+    updateTocActive(currentSlide);
+  }
+
+  window.setReadingMode = function(mode) {
+    readingMode = mode;
+    var isSlide = (mode === 'slide');
+    if (isSlide) {
+      document.body.classList.add('slide-mode');
+      document.getElementById('btn_mode_slide').classList.add('active');
+      document.getElementById('btn_mode_scroll').classList.remove('active');
+      updateSlideView();
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    } else {
+      document.body.classList.remove('slide-mode');
+      document.getElementById('btn_mode_scroll').classList.add('active');
+      document.getElementById('btn_mode_slide').classList.remove('active');
+      updateTocActive(currentSlide);
+      if (sections[currentSlide]) {
+        sections[currentSlide].scrollIntoView({ behavior: 'auto' });
+      }
+    }
+  };
+
+  window.stepSlide = function(delta) {
+    if (readingMode !== 'slide') {
+      return;
+    }
+    var next = currentSlide + delta;
+    if (next < 0) { next = 0; }
+    if (next >= sections.length) { next = sections.length - 1; }
+    currentSlide = next;
+    updateSlideView();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  for (var t = 0; t < tocLinks.length; t++) {
+    (function(link) {
+      link.addEventListener('click', function(ev) {
+        var idx = parseInt(link.getAttribute('data-sec'), 10);
+        if (isNaN(idx)) { return; }
+        currentSlide = idx;
+        if (readingMode === 'slide') {
+          ev.preventDefault();
+          updateSlideView();
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        } else {
+          updateTocActive(idx);
+        }
+      });
+    })(tocLinks[t]);
+  }
+
+  document.addEventListener('keydown', function(ev) {
+    if (readingMode !== 'slide') { return; }
+    var tag = ev.target && ev.target.tagName ? ev.target.tagName.toUpperCase() : '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') { return; }
+    if (ev.key === 'ArrowRight') {
+      ev.preventDefault();
+      window.stepSlide(1);
+    } else if (ev.key === 'ArrowLeft') {
+      ev.preventDefault();
+      window.stepSlide(-1);
+    }
+  });
+
+  if ('IntersectionObserver' in window) {
+    var obs = new IntersectionObserver(function(entries) {
+      if (readingMode !== 'scroll') { return; }
+      for (var i = 0; i < entries.length; i++) {
+        if (entries[i].isIntersecting) {
+          var idx = parseInt(entries[i].target.getAttribute('data-slide'), 10);
+          if (!isNaN(idx)) {
+            currentSlide = idx;
+            updateTocActive(idx);
+          }
+        }
+      }
+    }, { rootMargin: '-20% 0px -65% 0px', threshold: 0.05 });
+    for (var s = 0; s < sections.length; s++) {
+      obs.observe(sections[s]);
+    }
+  }
+
+  /* =====================================================================
+     2. Collapsible & Copyable Code Blocks
+     ===================================================================== */
+  window.toggleCode = function(btn) {
+    var box = btn.closest('.code-box');
+    if (!box) { return; }
+    var isCollapsed = box.classList.toggle('collapsed');
+    btn.textContent = isCollapsed ? 'Afficher' : 'Masquer';
+  };
+
+  window.copyCode = function(btn) {
+    var box = btn.closest('.code-box');
+    if (!box) { return; }
+    var pre = box.querySelector('.code-body');
+    if (!pre) { return; }
+    var text = pre.textContent;
+    function done() {
+      var orig = btn.textContent;
+      btn.textContent = 'Copie !';
+      setTimeout(function() { btn.textContent = orig; }, 1200);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done, function() {});
+    } else {
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); done(); } catch (e) {}
+      document.body.removeChild(ta);
+    }
+  };
+
+  /* =====================================================================
+     3. Interactive 84-Column TSV Explorer (Real MET:c.3028+1G>A row)
+     ===================================================================== */
+  var MET_POS = 116771990;
+  var TSV_BLOCKS = {
+    meta: {
+      title: 'Metadonnees (colonnes 0..4)',
+      formula: '0: chrom | 1: pos (1-based GRCh38) | 2: ref | 3: alt | 4: strand (+ ou -)',
+      note: 'Verifie par get_value_from_tabix_file : record[1] == str(var["pos"]) et record[4] == strand du transcrit.',
+      type: 'meta',
+      rows: [
+        { col: 0, field: 'chrom', val: 'chr7', meaning: 'Chromosome GRCh38 (requete tabix chr7:116771990-116771990)' },
+        { col: 1, field: 'pos', val: '116771990', meaning: 'Position 1-based exacte (= ancre donneur c5 de MET Exon 14)' },
+        { col: 2, field: 'ref', val: 'G', meaning: 'Allele de reference (+)' },
+        { col: 3, field: 'alt', val: 'A', meaning: 'Allele alternatif (+)' },
+        { col: 4, field: 'strand', val: '+', meaning: 'Brin du gene MET (+). Une ligne "-" >= 0.25 irait dans _sai2_antisense.' }
+      ]
+    },
+    dg: {
+      title: 'DG - Donor Gain (colonnes 5..16, base = 5, sign = +1)',
+      formula: 'delta: 5..7 | ref: 8..10 | alt: 11..13 | dist: 14..16  -->  gPos = pos + dist',
+      note: 'Les rangs 1 et 2 (-79 et +129) sont couples aux jonctions JG[2] et JG[3] via match_1d_site() (position exacte 0 bp et delta >= 0.05).',
+      type: '1d',
+      base: 5,
+      sign: '+',
+      slots: [
+        { k: 1, delta: '0.4', ref: '0.08', alt: '0.48', dist: '-79', interp: 'Donneur cryptique intra-exonique Exon 14 (-79 bp), couple a JG[2]' },
+        { k: 2, delta: '0.25', ref: '0.02', alt: '0.27', dist: '129', interp: 'Donneur cryptique intronique (+129 bp), couple a JG[3]' },
+        { k: 3, delta: '0.04', ref: '0.01', alt: '0.05', dist: '-64', interp: 'Actif (> 0.0) dans sites1D et full6, trop faible (< 0.05) pour couplage 2D' }
+      ]
+    },
+    dl: {
+      title: 'DL - Donor Loss (colonnes 17..28, base = 17, sign = -1)',
+      formula: 'delta: 17..19 | ref: 20..22 | alt: 23..25 | dist: 26..28  -->  gPos = pos + dist',
+      note: 'DL[1] (-0.90 a +0) est le signal 1D dominant : il alimente top1DTag = "DL, +0" dans #splicing_table et se couple a JL[1].',
+      type: '1d',
+      base: 17,
+      sign: '-',
+      slots: [
+        { k: 1, delta: '0.9', ref: '0.9', alt: '0.0', dist: '0', interp: 'Perte totale du 5\'ss canonique Exon 14 (116771990), cercle creux a 0.0' },
+        { k: 2, delta: '0.02', ref: '0.89', alt: '0.87', dist: '-335', interp: 'Micro-variation sur 5\'ss Exon 13 (116771655), filtre par delta < 0.05 au couplage' },
+        { k: 3, delta: '0.01', ref: '0.88', alt: '0.87', dist: '3122', interp: 'Micro-variation sur 5\'ss Exon 15 (116775112)' }
+      ]
+    },
+    ag: {
+      title: 'AG - Acceptor Gain (colonnes 29..40, base = 29, sign = +1)',
+      formula: 'delta: 29..31 | ref: 32..34 | alt: 35..37 | dist: 38..40  -->  gPos = pos + dist',
+      note: 'Exemple concret de filtrage des valeurs nulles : le rang 3 a delta = 0.0 -> ignore par if delta_val > 0.0.',
+      type: '1d',
+      base: 29,
+      sign: '+',
+      slots: [
+        { k: 1, delta: '0.01', ref: '0.05', alt: '0.07', dist: '1128', interp: 'Faible signal 1D intronique (+1128 bp)' },
+        { k: 2, delta: '0.01', ref: '0.05', alt: '0.05', dist: '4626', interp: 'Faible signal 1D (+4626 bp)' },
+        { k: 3, delta: '0.0', ref: '0.01', alt: '0.01', dist: '108', interp: 'EXCLU par delta_val > 0.0 (affiche comme slot vide "-" dans full6)' }
+      ]
+    },
+    al: {
+      title: 'AL - Acceptor Loss (colonnes 41..52, base = 41, sign = -1)',
+      formula: 'delta: 41..43 | ref: 44..46 | alt: 47..49 | dist: 50..52  -->  gPos = pos + dist',
+      note: 'AL[1] (-0.12 a -142 -> 116771848) correspond exactement a c3 de Exon 14 et se couple a JL[2].',
+      type: '1d',
+      base: 41,
+      sign: '-',
+      slots: [
+        { k: 1, delta: '0.12', ref: '0.87', alt: '0.74', dist: '-142', interp: 'Perte partielle 3\'ss canonique Exon 14 (116771848), couple a JL[2]' },
+        { k: 2, delta: '0.02', ref: '0.89', alt: '0.86', dist: '2890', interp: 'Micro-variation 3\'ss Exon 15 (116774880)' },
+        { k: 3, delta: '0.01', ref: '0.87', alt: '0.86', dist: '5398', interp: 'Micro-variation 3\'ss aval (+5398 bp)' }
+      ]
+    },
+    jg: {
+      title: 'JG - Junction Gain (colonnes 53..67, base = 53, sign = +1)',
+      formula: 'delta: 53..55 | ref: 56..58 | alt: 59..61 | donor_dist: 62..64 | acceptor_dist: 65..67',
+      note: 'Les 3 jonctions gagnees de MET:c.3028+1G>A produisent 3 outcomes cliniques distincts (saut Exon 14 + 2 sites 5\'ss cryptiques).',
+      type: '2d',
+      base: 53,
+      sign: '+',
+      slots: [
+        { k: 1, delta: '0.56', ref: '0.08', alt: '0.64', dDist: '-335', aDist: '2890', interp: 'Exon 13 c5 -> Exon 15 c3 : Exon 14 skipping (-141 bp, in-frame)' },
+        { k: 2, delta: '0.42', ref: '0.07', alt: '0.48', dDist: '-79', aDist: '2890', interp: 'Cryptic 5\'ss (Exon 14, -79 bp truncation, frameshift if coding) + DG[1]' },
+        { k: 3, delta: '0.27', ref: '0.02', alt: '0.28', dDist: '129', aDist: '2890', interp: 'Cryptic 5\'ss (Exon 14, +129 bp extension, 3n; check PTC) + DG[2]' }
+      ]
+    },
+    jl: {
+      title: 'JL - Junction Loss (colonnes 68..82, base = 68, sign = -1)',
+      formula: 'delta: 68..70 | ref: 71..73 | alt: 74..76 | donor_dist: 77..79 | acceptor_dist: 80..82',
+      note: 'JL[1] tombe a alt=0.00 (lostGhost=True). JL[2] donne a Exon 14 son altScale = round(0.67 / 0.87, 3) = 0.77.',
+      type: '2d',
+      base: 68,
+      sign: '-',
+      slots: [
+        { k: 1, delta: '0.87', ref: '0.87', alt: '0.0', dDist: '0', aDist: '2890', interp: 'Canonical loss (Exon 14->Exon 15), lostGhost=True (alt < 0.02) + DL[1]' },
+        { k: 2, delta: '0.2', ref: '0.87', alt: '0.67', dDist: '-335', aDist: '-142', interp: 'Canonical loss (Exon 13->Exon 14), altScale Exon 14 = 0.77 + AL[1]' },
+        { k: 3, delta: '0.07', ref: '0.07', alt: '0.0', dDist: '0', aDist: '5398', interp: 'k=2 et delta < 0.25 -> conserve dans full6, masque du tableau outcomes' }
+      ]
+    },
+    summary: {
+      title: 'Summary score (colonne 83)',
+      formula: 'Colonne 83 = external_tools["SpliceAI2"]["summary_score_col"]',
+      note: 'Seul champ ecrit dans external_data["splicingPredictions"]["spliceai2Summary"] afin de preserver le contrat JSON public.',
+      type: 'meta',
+      rows: [
+        { col: 83, field: 'summary_score', val: '0.9', meaning: 'Score global SpliceAI2 (> 0.5 -> rouge #FF0000), affiche avec (DL, +0) dans #splicing_table' }
+      ]
+    }
+  };
+
+  function renderTsvBlock(key) {
+    var b = TSV_BLOCKS[key];
+    var panel = document.getElementById('tsv_detail_panel');
+    if (!b || !panel) { return; }
+    var html = '<div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;margin-bottom:6px;">' +
+      '<strong style="color:#102a43;font-size:13.5px;">' + b.title + '</strong>' +
+      '<code style="font-size:11.5px;">' + b.formula + '</code></div>' +
+      '<p style="margin-bottom:10px;color:#475569;font-size:12.4px;">' + b.note + '</p>';
+
+    if (b.type === 'meta') {
+      html += '<div class="table-wrap"><table class="md-table"><thead><tr>' +
+        '<th>Col (0-based)</th><th>Champ</th><th>Valeur MET:c.3028+1G&gt;A</th><th>Role dans le pipeline</th>' +
+        '</tr></thead><tbody>';
+      for (var i = 0; i < b.rows.length; i++) {
+        var r = b.rows[i];
+        html += '<tr><td class="mono"><strong>' + r.col + '</strong></td>' +
+          '<td class="mono">' + r.field + '</td>' +
+          '<td class="mono"><strong>' + r.val + '</strong></td>' +
+          '<td>' + r.meaning + '</td></tr>';
+      }
+      html += '</tbody></table></div>';
+    } else if (b.type === '1d') {
+      html += '<div class="table-wrap"><table class="md-table"><thead><tr>' +
+        '<th>Rang</th><th>Indices cols (d / r / a / dist)</th><th>Delta</th><th>WT -&gt; MT</th><th>dist -&gt; gPos (pos + dist)</th><th>Statut &amp; interpretation</th>' +
+        '</tr></thead><tbody>';
+      for (var j = 0; j < b.slots.length; j++) {
+        var sl = b.slots[j];
+        var idx = sl.k - 1;
+        var active = parseFloat(sl.delta) > 0.0;
+        var gpos = MET_POS + parseInt(sl.dist, 10);
+        var colsTxt = (b.base + idx) + ' / ' + (b.base + 3 + idx) + ' / ' + (b.base + 6 + idx) + ' / ' + (b.base + 9 + idx);
+        var badge = active ? '<span class="badge b-green">actif</span>' : '<span class="badge b-grey">filtre (=0.0)</span>';
+        html += '<tr><td class="mono"><strong>#' + sl.k + '</strong></td>' +
+          '<td class="mono">' + colsTxt + '</td>' +
+          '<td class="mono"><strong>' + (active ? b.sign : '') + sl.delta + '</strong> ' + badge + '</td>' +
+          '<td class="mono">' + sl.ref + ' -&gt; ' + sl.alt + '</td>' +
+          '<td class="mono">' + sl.dist + ' -&gt; chr7:' + gpos + '</td>' +
+          '<td>' + sl.interp + '</td></tr>';
+      }
+      html += '</tbody></table></div>';
+    } else if (b.type === '2d') {
+      html += '<div class="table-wrap"><table class="md-table"><thead><tr>' +
+        '<th>Rang</th><th>Indices cols (d / r / a / dDist / aDist)</th><th>Delta</th><th>WT -&gt; MT</th><th>dPos -&gt; aPos</th><th>Consequence RefSeq</th>' +
+        '</tr></thead><tbody>';
+      for (var m = 0; m < b.slots.length; m++) {
+        var s2 = b.slots[m];
+        var i2 = s2.k - 1;
+        var dPos = MET_POS + parseInt(s2.dDist, 10);
+        var aPos = MET_POS + parseInt(s2.aDist, 10);
+        var cTxt = (b.base + i2) + ' / ' + (b.base + 3 + i2) + ' / ' + (b.base + 6 + i2) + ' / ' + (b.base + 9 + i2) + ' / ' + (b.base + 12 + i2);
+        html += '<tr><td class="mono"><strong>#' + s2.k + '</strong></td>' +
+          '<td class="mono">' + cTxt + '</td>' +
+          '<td class="mono"><strong>' + b.sign + s2.delta + '</strong></td>' +
+          '<td class="mono">' + s2.ref + ' -&gt; ' + s2.alt + '</td>' +
+          '<td class="mono">' + s2.dDist + ' (' + dPos + ') -&gt; ' + s2.aDist + ' (' + aPos + ')</td>' +
+          '<td>' + s2.interp + '</td></tr>';
+      }
+      html += '</tbody></table></div>';
+    }
+    panel.innerHTML = html;
+  }
+
+  var tsvBtns = Array.prototype.slice.call(document.querySelectorAll('.tsv-block-btn'));
+  for (var bIdx = 0; bIdx < tsvBtns.length; bIdx++) {
+    (function(btn) {
+      btn.addEventListener('click', function() {
+        for (var k = 0; k < tsvBtns.length; k++) {
+          tsvBtns[k].classList.remove('active');
+        }
+        btn.classList.add('active');
+        renderTsvBlock(btn.getAttribute('data-block'));
+      });
+    })(tsvBtns[bIdx]);
+  }
+  renderTsvBlock('meta');
+
+  /* =====================================================================
+     4. Section 3 Rules Tab Switcher
+     ===================================================================== */
+  var ruleBtns = Array.prototype.slice.call(document.querySelectorAll('#rules_tab_bar .tab-btn'));
+  var rulePanes = Array.prototype.slice.call(document.querySelectorAll('#sec-3 .tab-pane'));
+  for (var rIdx = 0; rIdx < ruleBtns.length; rIdx++) {
+    (function(btn) {
+      btn.addEventListener('click', function() {
+        var target = btn.getAttribute('data-tab');
+        for (var i = 0; i < ruleBtns.length; i++) {
+          ruleBtns[i].classList.remove('active');
+        }
+        for (var j = 0; j < rulePanes.length; j++) {
+          if (rulePanes[j].id === target) {
+            rulePanes[j].classList.add('active');
+          } else {
+            rulePanes[j].classList.remove('active');
+          }
+        }
+        btn.classList.add('active');
+      });
+    })(ruleBtns[rIdx]);
+  }
+
+  /* =====================================================================
+     5. Section 5 Interactive Strand & Indel Orientation Prover
+     ===================================================================== */
+  var STRAND_DEMOS = {
+    plus: {
+      label: 'GRCh38 (+)',
+      axis: 'Axe X croissant (gauche -> droite : g = 1000 .. 1011)',
+      explain: 'Gene sur brin (+) : aucune inversion ni complementation. Le dinucleotide donneur canonique (c5 = 1004..1005) s\'affiche directement GT, l\'accepteur AG.',
+      cells: [
+        { pos: 1001, base: 'C', tag: 'Ex' },
+        { pos: 1002, base: 'A', tag: 'Ex' },
+        { pos: 1003, base: 'G', tag: 'Ex' },
+        { pos: 1004, base: 'G', tag: 'c5 (D)', cls: 'nt-var' },
+        { pos: 1005, base: 'T', tag: 'intron', cls: 'nt-motif' },
+        { pos: 1006, base: 'A', tag: 'intron' },
+        { pos: 1007, base: 'A', tag: 'intron' },
+        { pos: 1008, base: 'G', tag: 'intron' },
+        { pos: 1009, base: 'T', tag: 'intron' }
+      ],
+      indelNote: 'SNV c.+1G>A : surligne 1004 (G) + affiche "^A" a y=383. Deletion VCF CAT>C : barre AT et affiche "del AT". Insertion VCF C>CGA : curseur a x_of(pos+0.5) (a droite de C) et "+GA".'
+    },
+    minus_genomic: {
+      label: 'GRCh38 (+)',
+      axis: 'Axe X croissant (True Genomic Scale : g = 2001 .. 2009)',
+      explain: 'Gene sur brin (-) en True Genomic Scale (x_of.flipped === false) : les bases restent en brin GRCh38 (+) non complemente, conforme a IGV/UCSC. Un donneur canonique de gene (-) apparait donc AC (g=2005 A, g=2006 C) et un accepteur apparait CT.',
+      cells: [
+        { pos: 2001, base: 'T', tag: 'intron' },
+        { pos: 2002, base: 'C', tag: 'intron' },
+        { pos: 2003, base: 'T', tag: 'intron' },
+        { pos: 2004, base: 'T', tag: 'intron' },
+        { pos: 2005, base: 'A', tag: 'intron', cls: 'nt-motif' },
+        { pos: 2006, base: 'C', tag: 'c5 (D)', cls: 'nt-var' },
+        { pos: 2007, base: 'C', tag: 'Ex' },
+        { pos: 2008, base: 'T', tag: 'Ex' },
+        { pos: 2009, base: 'G', tag: 'Ex' }
+      ],
+      indelNote: 'Meme locus que le mode retourne : ici g=2006 est C sur (+) et g=2005 est A sur (+), lus AC de gauche a droite.'
+    },
+    minus_flipped: {
+      label: '5\'->3\' (-)',
+      axis: 'Axe X decroissant (Compressed View retourne : g = 2009 .. 2001)',
+      explain: 'Gene sur brin (-) en Compressed View (x_of.flipped === true) : l\'axe X place g=2006 a GAUCHE de g=2005, ET sai2_complement_base() complemente chaque base (C->G, A->T). Resultat exact de gauche a droite : Exon CAG puis donneur canonique GT (et accepteur CT sur (+) devient AG) !',
+      cells: [
+        { pos: 2009, base: 'C', tag: 'Ex' },
+        { pos: 2008, base: 'A', tag: 'Ex' },
+        { pos: 2007, base: 'G', tag: 'Ex' },
+        { pos: 2006, base: 'G', tag: 'c5 (D)', cls: 'nt-var' },
+        { pos: 2005, base: 'T', tag: 'intron', cls: 'nt-motif' },
+        { pos: 2004, base: 'A', tag: 'intron' },
+        { pos: 2003, base: 'A', tag: 'intron' },
+        { pos: 2002, base: 'G', tag: 'intron' },
+        { pos: 2001, base: 'A', tag: 'intron' }
+      ],
+      indelNote: 'Indels sur brin (-) retourne : deletion VCF CAT>C (bases supprimees AT sur +) -> sai2_revcomp_seq("AT") = "AT" (ou "AG" -> "CT"), bases barrees a y=363. Insertion VCF C>CGA -> revcomp("GA") = "TC", curseur a x_of(pos+0.5) qui tombe automatiquement a GAUCHE de la base d\'ancrage !'
+    }
+  };
+
+  function renderStrandDemo(key) {
+    var d = STRAND_DEMOS[key];
+    var panel = document.getElementById('strand_demo_panel');
+    if (!d || !panel) { return; }
+    var html = '<div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;margin-bottom:6px;">' +
+      '<strong>Etiquette piste : <code>' + d.label + '</code></strong>' +
+      '<span class="mono" style="font-size:11.5px;color:#475569;">' + d.axis + '</span></div>' +
+      '<p style="font-size:12.4px;margin-bottom:8px;">' + d.explain + '</p>' +
+      '<div class="nt-strip">';
+    for (var i = 0; i < d.cells.length; i++) {
+      var c = d.cells[i];
+      var cls = 'nt-cell' + (c.cls ? ' ' + c.cls : '');
+      html += '<div class="' + cls + '">' +
+        '<span class="nt-pos">' + c.pos + '</span>' +
+        '<span class="nt-base nt-' + c.base + '">' + c.base + '</span>' +
+        '<span class="nt-tag">' + c.tag + '</span></div>';
+    }
+    html += '</div><div style="font-size:12px;color:#334155;margin-top:6px;"><strong>Indels &amp; variants :</strong> ' + d.indelNote + '</div>';
+    panel.innerHTML = html;
+  }
+
+  var demoBtns = Array.prototype.slice.call(document.querySelectorAll('#strand_demo_bar .tab-btn'));
+  for (var dIdx = 0; dIdx < demoBtns.length; dIdx++) {
+    (function(btn) {
+      btn.addEventListener('click', function() {
+        for (var i = 0; i < demoBtns.length; i++) {
+          demoBtns[i].classList.remove('active');
+        }
+        btn.classList.add('active');
+        renderStrandDemo(btn.getAttribute('data-demo'));
+      });
+    })(demoBtns[dIdx]);
+  }
+  renderStrandDemo('plus');
+})();
+</script>
+</body>
+</html>
