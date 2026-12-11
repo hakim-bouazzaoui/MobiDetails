@@ -3107,7 +3107,7 @@ function render_spliceai2_sashimi() {
     var var_x = x_of(data.pos);
     svg_parts.push('<g clip-path="url(#sai2_plot_clip)"><line x1="' + var_x.toFixed(1) + '" y1="20" x2="' + var_x.toFixed(1) + '" y2="320" stroke="#c53030" stroke-width="1" stroke-dasharray="3,3" stroke-opacity="0.65"/></g>');
     var label_x = Math.max(x_left + 55, Math.min(x_right - 165, var_x));
-    svg_parts.push('<text x="' + label_x.toFixed(1) + '" y="14" text-anchor="middle" font-family="Arial,sans-serif" font-size="11.5" font-weight="700" fill="#c53030">' + sai2_esc_html(data.cName) + '</text>');
+    svg_parts.push('<text x="' + label_x.toFixed(1) + '" y="14" text-anchor="middle" font-family="Verdana,sans-serif" font-size="11" font-weight="700" fill="#c53030">' + sai2_esc_html(data.cName) + '</text>');
   }
 
   var orient_txt = x_of.flipped ? "5' \u2192 3' (\u2212 strand reversed)" : ('GRCh38 (' + data.strand + ' strand)');
@@ -3314,7 +3314,7 @@ function render_spliceai2_sashimi() {
 
       var delta_txt;
       if (is_unm) {
-        delta_txt = ' \u2014 Not in Top-3 \u0394 (unscored in TSV)';
+        delta_txt = ' - Not in Top-3 \u0394 (unscored in TSV)';
       }
       else if (is_alt && jxn.delta !== undefined) {
         delta_txt = ' (\u0394 ' + (jxn.delta >= 0 ? '+' : '') + jxn.delta.toFixed(2) + ', from ' + jxn.ref.toFixed(2) + ' to ' + score_val.toFixed(2) + ')';
@@ -3430,7 +3430,7 @@ function render_spliceai2_sashimi() {
     if (site.unmeasured) {
       // unscored canonical RefSeq boundary: tiny neutral tick below 0.0 (never a fake score bar)
       var unm_name = site.type === 'don' ? "Canonical 5'ss" : "Canonical 3'ss";
-      var unm_tip = sai2_esc_html(unm_name + ' (Exon ' + site.exon + ', ' + data.chrom + ':' + site.pos.toLocaleString() + ') \u2014 Not in Top-3 1D \u0394 (unscored in TSV)');
+      var unm_tip = sai2_esc_html(unm_name + ' (Exon ' + site.exon + ', ' + data.chrom + ':' + site.pos.toLocaleString() + ') - Not in Top-3 1D \u0394 (unscored in TSV)');
       svg_parts.push('<g class="sai2-arc-grp sai2-interactive" data-oids="' + oids_attr + '" data-tip="' + unm_tip + '">');
       svg_parts.push('<rect x="' + (sx - 5).toFixed(1) + '" y="' + (s_base - 2) + '" width="10" height="10" fill="transparent"/>');
       svg_parts.push('<line x1="' + sx.toFixed(1) + '" y1="' + s_base + '" x2="' + sx.toFixed(1) + '" y2="' + (s_base + 4.5) + '" stroke="#94a3b8" stroke-width="1.6"/>');
@@ -3442,7 +3442,7 @@ function render_spliceai2_sashimi() {
     var site_name = site.type === 'don' ? "Donor 5'ss" : "Acceptor 3'ss";
     var delta_val = site.alt - site.ref;
     var site_tip = sai2_esc_html(
-      '1D ' + site_name + ' (' + data.chrom + ':' + site.pos.toLocaleString() + ') \u2014 from '
+      '1D ' + site_name + ' (' + data.chrom + ':' + site.pos.toLocaleString() + ') - from '
       + site.ref.toFixed(2) + ' to ' + site.alt.toFixed(2) + ' (\u0394 ' + (delta_val >= 0 ? '+' : '') + delta_val.toFixed(2) + ')'
     );
     svg_parts.push('<g class="sai2-arc-grp sai2-interactive" data-oids="' + oids_attr + '" data-tip="' + site_tip + '">');
@@ -3838,8 +3838,8 @@ function render_sai2_seq_track(state, x_of, g_min, g_max, is_compressed, svg_par
 
   if (state.seq_ref_verified === false) {
     var err_msg = state.seq_ref_error === 'invalid_ref'
-      ? 'Reference allele unavailable \u2014 nucleotide track disabled'
-      : 'Reference sequence mismatch at variant position \u2014 nucleotide track disabled';
+      ? 'Reference allele unavailable - nucleotide track disabled'
+      : 'Reference sequence mismatch at variant position - nucleotide track disabled';
     svg_parts.push('<text x="' + x_mid.toFixed(1) + '" y="' + SAI2_SEQ_TEXT_Y + '" text-anchor="middle" font-family="Arial,sans-serif" font-size="10" fill="#64748b">' + err_msg + '</text>');
     svg_parts.push('</g>');
     return;
