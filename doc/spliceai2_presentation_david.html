@@ -2690,12 +2690,11 @@ PYTHONPATH=. ./venv/bin/pytest tests/test_md_utilities.py -k "SpliceAI2 or splic
         </div>
         <p class="lede">
           Illumina a précalculé les ~4 milliards de SNV possibles mais seulement ~150 millions d'indels observés en population (preprint, p. 48).
-          J'ai déjà testé les deux modèles Hugging Face (<code>illumina-ai/SpliceAI2</code>) sur Colab avec une T4 (16 Go) : ça tourne très vite parce que le modèle est très léger (2 × 13,22 M paramètres par modèle, ~105,8 Mo au total en fp32).
-          Et plutôt que de monter un serveur à part, on peut brancher ça directement dans le serveur <code>mobidic/spliceai</code> (<code>SpliceAIApp</code>) déjà utilisé par MobiDetails.
+          Après un premier test des deux modèles Hugging Face (<code>illumina-ai/SpliceAI2</code>) sur Colab (T4 16 Go) qui m'a confirmé leur légèreté (2 × 13,22 M paramètres, ~105,8 Mo au total en fp32), je vais adapter le code pour le faire tourner directement sur <strong>CPU</strong> dans <code>mobidic/spliceai</code> (<code>SpliceAIApp</code>).
         </p>
 
         <figure class="fig">
-          <svg viewBox="0 0 960 212" role="img" aria-label="Intégration SpliceAI2 dans mobidic/spliceai pour les indels absents">
+          <svg viewBox="0 0 960 212" role="img" aria-label="Intégration CPU SpliceAI2 prévue dans mobidic/spliceai pour les indels absents">
             <defs>
               <marker id="arr7" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
                 <path d="M 0 1 L 10 5 L 0 9 z" fill="#94a3b8"></path>
@@ -2714,7 +2713,7 @@ PYTHONPATH=. ./venv/bin/pytest tests/test_md_utilities.py -k "SpliceAI2 or splic
               <text x="286" y="78" font-size="15" font-weight="600" fill="#0f172a">mobidic/spliceai</text>
               <text x="286" y="110" font-size="12.5" fill="#475569">SpliceAIApp (db=4)</text>
               <text x="286" y="134" font-size="12.5" fill="#475569">srun SLURM + .sif</text>
-              <text x="286" y="158" font-size="12.5" fill="#475569">CPU ou GPU (196 kb)</text>
+              <text x="286" y="158" font-size="12.5" fill="#475569">inférence CPU (196 kb)</text>
 
               <rect x="512" y="20" width="200" height="170" rx="12" fill="#ffffff" stroke="#e2e8f0"></rect>
               <text x="532" y="56" font-size="12" fill="#64748b">3</text>
@@ -2735,49 +2734,48 @@ PYTHONPATH=. ./venv/bin/pytest tests/test_md_utilities.py -k "SpliceAI2 or splic
               <line x1="714" y1="105" x2="754" y2="105" stroke="#94a3b8" stroke-width="1.5" marker-end="url(#arr7)"></line>
             </g>
           </svg>
-          <figcaption>SpliceAIApp renvoie exactement la ligne de 84 colonnes que MobiDetails sait déjà lire : rien n'est à réécrire côté règles ou affichage.</figcaption>
+          <figcaption>La route /spliceai2 tournera sur CPU via SLURM et renverra directement une ligne au format de 84 colonnes.</figcaption>
         </figure>
 
         <div class="grid-2">
           <div>
-            <h3 style="margin-top:0;">Réutiliser SpliceAIApp (mobidic/spliceai)</h3>
+            <h3 style="margin-top:0;">Ce que je vais ajouter dans SpliceAIApp</h3>
             <ul class="points">
-              <li><b>Même schéma que /spliceai, /mobideep, /spip et /missense_visual (Redis db=0..3).</b> Une route <code>POST /spliceai2</code> reprend le circuit déjà en place : soumission via <code>srun</code> SLURM, image Apptainer <code>spliceai2_mobidetails.sif</code>, génome /hidden/hg38.2bit et cache Redis dédié (<code>db=4</code>).</li>
-              <li><b>Les deux réplicats officiels</b> <code>13M_01</code> et <code>_02</code> (~52,9 Mo chacun en fp32) lisent une fenêtre de 196 608 bp sur le brin sens (4 bases et 10 espèces) pour REF et ALT, puis croisent les 1 024 sites partagés pour écrire les 84 colonnes.</li>
-              <li><b>Rien à ajouter dans MobiDetails.</b> Ni PyTorch ni transformers dans le Python 3.6.8 : la ligne renvoyée repasse dans <code>parse_spliceai2_record()</code> et <code>find_spliceai2_alt_transcripts()</code>.</li>
+              <li><b>Une route <code>POST /spliceai2</code> sur Redis <code>db=4</code>.</b> Je vais construire un conteneur Apptainer <code>spliceai2_mobidetails.sif</code> lancé sur CPU via <code>srun</code> et lisant <code>/hidden/hg38.2bit</code>.</li>
+              <li><b>Les deux réplicats officiels</b> <code>13M_01</code> et <code>_02</code> (~52,9 Mo chacun en fp32) lisent la fenêtre de 196 608 bp sur le brin sens (4 bases et 10 espèces) pour REF et ALT, puis croisent les 1 024 sites partagés pour produire les 84 colonnes.</li>
+              <li><b>Côté MobiDetails :</b> un bouton à la demande sur les indels absents du TSV, qui envoie la ligne reçue dans <code>parse_spliceai2_record()</code> et <code>find_spliceai2_alt_transcripts()</code> sans toucher au Python 3.6.8.</li>
             </ul>
           </div>
           <div>
-            <h3 style="margin-top:0;">Ça tourne aussi sur CPU (et comment l'adapter)</h3>
+            <h3 style="margin-top:0;">Pourquoi ça passe sur CPU et ce que j'adapte</h3>
             <ul class="points">
-              <li><b>Calcul maîtrisé (~6,48 TFLOPs / 3,24 TMACs sur les 4 passes REF + ALT × 2 modèles)</b> grâce au pooling progressif <code>2^(b//4)</code> qui divise le coût des blocs par 2,58 (196 kb &rarr; 12 kb) : &lt; 0,5 s sur T4, ~5-15 s sur CPU multi-cœurs (8-16 cœurs, moins que les 30 s-5 min de SpliceAI-visual complet), et instantané ensuite via Redis.</li>
-              <li><b>Quatre adaptations simples du repo Illumina/SpliceAI2 :</b> (1) enlever <code>Trainer(precision="16-mixed")</code> et <code>torch.compile</code> (fp32/bf16 CPU ou <strong>ONNX Runtime</strong>), (2) retirer <code>checkpoint.checkpoint()</code> de model.py:112, (3) passer un modèle à la fois (~1,4 Go de RAM au lieu de 5,4 Go), (4) vectoriser <code>_one_hot_encode</code> sur hg38.2bit.</li>
+              <li><b>Volume de calcul contenu (~6,48 TFLOPs / 3,24 TMACs sur les 4 passes REF + ALT × 2 modèles) :</b> le pooling progressif <code>2^(b//4)</code> divise le coût des blocs par 2,58 (196 kb &rarr; 12 kb). On attend ~5-15 s sur CPU multi-cœurs (8-16 cœurs), puis &lt; 5 ms via Redis.</li>
+              <li><b>Les quatre adaptations que je vais faire sur Illumina/SpliceAI2 :</b> (1) remplacer <code>Trainer(precision="16-mixed")</code> et <code>torch.compile</code> par <strong>ONNX Runtime</strong> (ou PyTorch CPU fp32/bf16), (2) retirer <code>checkpoint.checkpoint()</code> de model.py:112, (3) évaluer un modèle à la fois (~1,4 Go de RAM au lieu de 5,4 Go), (4) vectoriser <code>_one_hot_encode</code> sur hg38.2bit.</li>
             </ul>
           </div>
         </div>
 
         <div class="note">
-          <h4>Deux points d'attention</h4>
+          <h4>Deux points que je vais vérifier</h4>
           <ul class="points">
-            <li><b>Licence académique non commerciale.</b> Les poids sur Hugging Face (<code>illumina-ai/SpliceAI2</code>) demandent de garder le même contrôle d'accès que pour SpliceAI (<code>g.user['academic']</code>, variant.html:1279) et de signaler sur la fiche que le score est calculé à la volée.</li>
-            <li><b>Précision.</b> Les modèles ont été entraînés en bfloat16 sur H100 (preprint, p. 24) : mieux vaut rester en bf16 ou fp32 (sans fp16 sur ancien GPU) et valider les sorties sur des indels déjà présents dans le TSV d'Illumina.</li>
+            <li><b>Licence académique non commerciale.</b> Les poids Hugging Face (<code>illumina-ai/SpliceAI2</code>) ne serviront qu'au build de l'image <code>.sif</code>, en conservant le filtre <code>g.user['academic']</code> côté interface.</li>
+            <li><b>Validation numérique en fp32 / bf16.</b> Comme l'entraînement a été fait en bfloat16 (preprint, p. 24), l'inférence CPU en fp32 (ou bf16) évite les arrondis du fp16 ; je vérifierai que le conteneur reproduit exactement les lignes d'indels déjà présentes dans le TSV d'Illumina.</li>
           </ul>
         </div>
 
         <div class="code-box collapsed">
           <div class="code-head">
             <button type="button" class="code-toggle" onclick="toggleCode(this)">Afficher le code</button><span class="code-sep">-</span>
-            <span class="code-loc">SpliceAIApp (/spliceai2, db=4) · Illumina/SpliceAI2 (score.py:34,36 · model.py:79,112,214-215 · dataset.py:25)</span>
+            <span class="code-loc">SpliceAIApp (/spliceai2, db=4) · Illumina/SpliceAI2 sur CPU (score.py:34,36 · model.py:79,112,214-215 · dataset.py:25)</span>
             <button type="button" class="code-btn" onclick="copyCode(this)">Copier</button>
           </div>
-          <pre class="code-body"># 1. Ajout dans mobidic/spliceai (SpliceAIApp/__init__.py + route/spliceai2.py)
-# Meme schema que /spliceai (db=0), /mobideep (db=1), /spip (db=2), /missense_visual (db=3)
+          <pre class="code-body"># 1. Ce que je vais ajouter dans mobidic/spliceai (SpliceAIApp/__init__.py + route/spliceai2.py)
 api.add_resource(SpliceAi2, "/spliceai2")  # Redis db=4, hash du variant + brin
 # srun -N 1 -c 8 -p &lt;partition&gt; apptainer run spliceai2_mobidetails.sif --2bit /hidden/hg38.2bit ...
 
-# 2. Quatre retouches simples dans Illumina/SpliceAI2 pour CPU (ou T4) sans changer les scores :
+# 2. Les quatre adaptations que je vais faire dans Illumina/SpliceAI2 pour tourner sur CPU :
 # (1) score.py:34,36 - retirer Trainer(precision="16-mixed") et torch.compile :
-#     map_location="cpu", model.eval(), torch.inference_mode() en fp32/bf16, ou export ONNX Runtime
+#     export ONNX Runtime (ou map_location="cpu", model.eval(), torch.inference_mode() en fp32/bf16)
 # (2) model.py:79,112 - pool=tuple(2 ** (b // 4) for b in range(32)) reduit 196 608 bp -&gt; 12 288 bp ;
 #     remplacer checkpoint.checkpoint(self._blocks[b], x, use_reentrant=False) par self._blocks[b](x)
 # (3) model.py:214-215 - passer model_01 puis model_02 un par un au lieu de [model.forward(...) for model in self._models]
