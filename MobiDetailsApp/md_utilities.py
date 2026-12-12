@@ -3617,11 +3617,11 @@ def _decode_spliceai2_blocks(record, pos_int):
     return full6, active_1d, top_1d, jxn_gains, jxn_losses
 
 
-def _find_spliceai2_exon_site(g_pos, tx_exons, strand, tx_start, tx_end, site_type):
+def _find_spliceai2_exon_site(g_pos, tx_exons, strand, tx_start, tx_end, site_type, abolished_anchors=None):
     # map a genomic donor/acceptor coordinate to a RefSeq exon boundary using STAR 1-based closed intron anchors
     # '+' strand: canonical donor c5 = exon_end + 1, acceptor c3 = exon_start - 1
     # '-' strand: canonical donor c5 = exon_start - 1, acceptor c3 = exon_end + 1
-    # returns (exon_index, shift_bp): 0 = canonical, >0 = exon extension (<=300 bp), <0 = exon truncation
+    # returns (exon_index, shift_bp): 0 = canonical, >0 = exon extension (<=300 bp, or <=1000 bp if boundary abolished), <0 = exon truncation
     anchor_key = 'c5'
     if site_type != 'don':
         anchor_key = 'c3'
@@ -3632,7 +3632,7 @@ def _find_spliceai2_exon_site(g_pos, tx_exons, strand, tx_start, tx_end, site_ty
         if exon[anchor_key] is not None and exon[anchor_key] == g_pos:
             return idx, 0
 
-    # search for the closest valid in-bounds exon boundary (300 bp cap for intronic extensions only)
+    # search for the closest valid in-bounds exon boundary (300 bp cap, or 1000 bp if boundary abolished)
     best_idx = -1
     best_abs_dist = None
     best_shift = None
@@ -3664,7 +3664,10 @@ def _find_spliceai2_exon_site(g_pos, tx_exons, strand, tx_start, tx_end, site_ty
         if not in_bounds:
             continue
         abs_dist = abs(shift)
-        if shift > 0 and abs_dist > 300:
+        max_ext = 300
+        if abolished_anchors and (anchor_key, exon[anchor_key]) in abolished_anchors:
+            max_ext = 1000
+        if shift > 0 and abs_dist > max_ext:
             continue
         if best_abs_dist is None or abs_dist < best_abs_dist:
             best_abs_dist = abs_dist
@@ -3674,6 +3677,50 @@ def _find_spliceai2_exon_site(g_pos, tx_exons, strand, tx_start, tx_end, site_ty
     if best_idx == -1:
         return -1, None
     return best_idx, best_shift
+
+
+def _get_spliceai2_abolished_anchors(tx_exons, active_1d, jxn_losses, var_start, var_end):
+    # collect canonical exon boundaries ('c5'/'c3', g_coord) abolished by 1D loss or nearby canonical 2D loss
+    lost_1d = set()
+    for site in active_1d:
+        if site['sign'] < 0 and (
+            (site['k'] == 0 and site['delta'] >= 0.05) or site['delta'] >= 0.10
+        ):
+            lost_1d.add((site['type'], site['gPos']))
+
+    abolished = set()
+    # Condition 1: direct 1D loss on canonical donor (c5) or acceptor (c3)
+    for exon in tx_exons:
+        if exon['c5'] is not None and ('don', exon['c5']) in lost_1d:
+            abolished.add(('c5', exon['c5']))
+        if exon['c3'] is not None and ('acc', exon['c3']) in lost_1d:
+            abolished.add(('c3', exon['c3']))
+
+    # Condition 2: canonical 2D loss fallback when neither anchor was captured by 1D Top-3
+    canon_loss_pairs = set()
+    for jl in jxn_losses:
+        if (jl['k'] == 0 and jl['delta'] >= 0.05) or jl['delta'] >= 0.10:
+            canon_loss_pairs.add((jl['dPos'], jl['aPos']))
+
+    if canon_loss_pairs:
+        for idx in range(len(tx_exons) - 1):
+            d_ex = tx_exons[idx]
+            a_ex = tx_exons[idx + 1]
+            d_c5 = d_ex['c5']
+            a_c3 = a_ex['c3']
+            if d_c5 is None or a_c3 is None:
+                continue
+            if (d_c5, a_c3) not in canon_loss_pairs:
+                continue
+            if ('don', d_c5) in lost_1d or ('acc', a_c3) in lost_1d:
+                continue
+            # unlock only the exon anchor near the variant (+/-300 bp around exon span)
+            if (d_ex['start'] - 300) <= var_end and var_start <= (d_ex['end'] + 300):
+                abolished.add(('c5', d_c5))
+            if (a_ex['start'] - 300) <= var_end and var_start <= (a_ex['end'] + 300):
+                abolished.add(('c3', a_c3))
+
+    return abolished
 
 
 def _vcf_indel_seg_adj(pos_int, ref_seq, alt_seq, seg_lo, seg_hi):
@@ -3892,6 +3939,10 @@ def parse_spliceai2_record(record, pos, ref, alt, strand, vv_tx_info, transcript
             )
         })
     else:
+        abolished_anchors = _get_spliceai2_abolished_anchors(
+            tx_exons, active_1d, jxn_losses, var_start, var_end
+        )
+
         # ------------------------------------------------------------------
         # Rule 1: coupled 2-junction intronic pseudo-exon (Cryptic exon)
         # triggers when two gained junctions bridge adjacent canonical exons
@@ -4003,10 +4054,10 @@ def parse_spliceai2_record(record, pos, ref, alt, strand, vv_tx_info, transcript
             if d_oob_pre or a_oob_pre or intra_ins_pre:
                 continue
             d_idx_pre, _ = _find_spliceai2_exon_site(
-                jg['dPos'], tx_exons, strand, tx_start, tx_end, 'don'
+                jg['dPos'], tx_exons, strand, tx_start, tx_end, 'don', abolished_anchors
             )
             a_idx_pre, _ = _find_spliceai2_exon_site(
-                jg['aPos'], tx_exons, strand, tx_start, tx_end, 'acc'
+                jg['aPos'], tx_exons, strand, tx_start, tx_end, 'acc', abolished_anchors
             )
             if d_idx_pre != -1 and a_idx_pre != -1:
                 covered_nm_donors.add(jg['dPos'])
@@ -4033,10 +4084,10 @@ def parse_spliceai2_record(record, pos, ref, alt, strand, vv_tx_info, transcript
                 continue
 
             donor_idx, donor_shift = _find_spliceai2_exon_site(
-                jg['dPos'], tx_exons, strand, tx_start, tx_end, 'don'
+                jg['dPos'], tx_exons, strand, tx_start, tx_end, 'don', abolished_anchors
             )
             acceptor_idx, acceptor_shift = _find_spliceai2_exon_site(
-                jg['aPos'], tx_exons, strand, tx_start, tx_end, 'acc'
+                jg['aPos'], tx_exons, strand, tx_start, tx_end, 'acc', abolished_anchors
             )
             intra_ins = is_intra_insertion(jg['dDist'], jg['ref']) or is_intra_insertion(jg['aDist'], jg['ref'])
             donor_outside = exon_count > 0 and (jg['dPos'] < tx_start or jg['dPos'] > tx_end)
@@ -4455,10 +4506,10 @@ def parse_spliceai2_record(record, pos, ref, alt, strand, vv_tx_info, transcript
                     if jg['delta'] < 0.10:
                         continue
                     jg_d_idx, _ = _find_spliceai2_exon_site(
-                        jg['dPos'], tx_exons, strand, tx_start, tx_end, 'don'
+                        jg['dPos'], tx_exons, strand, tx_start, tx_end, 'don', abolished_anchors
                     )
                     jg_a_idx, _ = _find_spliceai2_exon_site(
-                        jg['aPos'], tx_exons, strand, tx_start, tx_end, 'acc'
+                        jg['aPos'], tx_exons, strand, tx_start, tx_end, 'acc', abolished_anchors
                     )
                     if (
                         jg_d_idx == donor_idx
@@ -4598,7 +4649,7 @@ def parse_spliceai2_record(record, pos, ref, alt, strand, vv_tx_info, transcript
             r4_ex_note = ''
             if not (top_1d['sign'] > 0 and is_intra_insertion(top_1d['dist'], top_1d['ref'])):
                 e_idx, e_shift = _find_spliceai2_exon_site(
-                    top_1d['gPos'], tx_exons, strand, tx_start, tx_end, top_1d['type']
+                    top_1d['gPos'], tx_exons, strand, tx_start, tx_end, top_1d['type'], abolished_anchors
                 )
                 if e_idx != -1:
                     e_num = tx_exons[e_idx]['num']
@@ -4997,6 +5048,8 @@ def find_spliceai2_alt_transcripts(
     threshold = float(predictor_thresholds['spliceai2_mid']) if min_delta is None else float(min_delta)
     ref_seq = str(ref or '')
     alt_seq = str(alt or '')
+    var_start = pos_int
+    var_end = pos_int + max(1, len(ref_seq)) - 1
     indel_delta = len(alt_seq) - len(ref_seq)
 
     def is_intra_insertion(dist_val, ref_score):
@@ -5051,6 +5104,9 @@ def find_spliceai2_alt_transcripts(
             continue
 
         alt_a = _build_sai2_tx_anchors(alt_tx_info, strand)
+        alt_abolished = _get_spliceai2_abolished_anchors(
+            alt_a['exons'], active_1d, jxn_losses, var_start, var_end
+        )
         matched_site_sigs = set()
         affected_exon_sigs = set()
         events = []
@@ -5060,10 +5116,10 @@ def find_spliceai2_alt_transcripts(
         for jxn in strong_jxns:
             j_had_b_event = False
             d_idx, d_shift = _find_spliceai2_exon_site(
-                jxn['dPos'], alt_a['exons'], strand, alt_a['tx_start'], alt_a['tx_end'], 'don'
+                jxn['dPos'], alt_a['exons'], strand, alt_a['tx_start'], alt_a['tx_end'], 'don', alt_abolished
             )
             a_idx, a_shift = _find_spliceai2_exon_site(
-                jxn['aPos'], alt_a['exons'], strand, alt_a['tx_start'], alt_a['tx_end'], 'acc'
+                jxn['aPos'], alt_a['exons'], strand, alt_a['tx_start'], alt_a['tx_end'], 'acc', alt_abolished
             )
 
             # Trigger (b1): skipped exon(s) on NM_alt whose (c3, c5) signature differs from NM_curr

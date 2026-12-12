@@ -2675,6 +2675,174 @@ def test_parse_spliceai2_record_rules_p0_p1_audit():
         current_transcript='NM_000601.1'
     ) == []
 
+
+def test_parse_spliceai2_record_biology_guided_extension_cap():
+    # '+' strand transcript with 20 kb Intron 1 (Ex1 c5=1101, Ex2 c3=21100)
+    vv_plus = {
+        'tx_start': 1000,
+        'tx_end': 25150,
+        'exons': [
+            {'num': 1, 'start': 1000, 'end': 1100},
+            {'num': 2, 'start': 21101, 'end': 21250},
+            {'num': 3, 'start': 25000, 'end': 25150},
+        ]
+    }
+    tx_exons_plus = [
+        {'num': 1, 'start': 1000, 'end': 1100, 'c3': None, 'c5': 1101},
+        {'num': 2, 'start': 21101, 'end': 21250, 'c3': 21100, 'c5': 21251},
+        {'num': 3, 'start': 25000, 'end': 25150, 'c3': 24999, 'c5': None},
+    ]
+
+    # Case 1 (+ strand): variant at last base of Exon 1 with DL=-0.39 on Ex1 c5 + Canonical loss + JG +650 bp
+    pos_1p = 1100
+    row_1p = _make_sai2_row('chr7', pos_1p, 'G', 'A', '+', summary='0.45', overrides={
+        17: '0.39', 20: '0.92', 23: '0.53', 26: '1',                         # DL -0.39 at Ex1 c5 (1101)
+        53: '0.42', 56: '0.01', 59: '0.43', 62: '651', 65: '20000',          # JG +650 bp ext (1751 -> 21100)
+        68: '0.45', 71: '0.90', 74: '0.45', 77: '1', 80: '20000',            # Canonical loss Ex1->Ex2
+    })
+    res_1p = md_utilities.parse_spliceai2_record(
+        row_1p, pos_1p, 'G', 'A', '+', vv_plus, 'NM_000701.1', 'c.101G>A'
+    )
+    assert res_1p['outcomes'][0]['feat'] == "Cryptic 5'ss (Exon 1, +650 bp):"
+    assert '+650 bp exon extension' in res_1p['outcomes'][0]['desc']
+    assert res_1p['outcomes'][0]['phase'] == 'not a multiple of 3 bp, frameshift if coding'
+    ex1_1p = [e for e in res_1p['exons'] if e['num'] == 1][0]
+    assert len(ex1_1p['exts']) == 1
+    assert ex1_1p['exts'][0]['start'] == 1101 and ex1_1p['exts'][0]['end'] == 1750
+    assert ex1_1p['exts'][0]['bp'] == 650
+    assert res_1p['outcomes'][1]['feat'] == 'Canonical loss (Exon 1->Exon 2):'
+    assert 'no coupled 2D junction gain' not in res_1p['outcomes'][1]['desc']
+
+    # Case 1 (- strand symmetric): AL on Ex2 c3 + JG +540 bp extension
+    vv_minus = {
+        'tx_start': 1000,
+        'tx_end': 25150,
+        'exons': [
+            {'num': 1, 'start': 25000, 'end': 25150},  # c5=24999
+            {'num': 2, 'start': 4000, 'end': 4150},    # c3=4151, c5=3999
+            {'num': 3, 'start': 1000, 'end': 1100},    # c3=1101
+        ]
+    }
+    pos_1m = 4150
+    row_1m = _make_sai2_row('chr3', pos_1m, 'C', 'T', '-', summary='0.52', overrides={
+        41: '0.52', 44: '0.91', 47: '0.39', 50: '1',                         # AL -0.52 at Ex2 c3 (4151)
+        53: '0.46', 56: '0.01', 59: '0.47', 62: str(24999 - pos_1m), 65: '541',  # JG +540 bp ext (24999 -> 4691)
+        68: '0.50', 71: '0.90', 74: '0.40', 77: str(24999 - pos_1m), 80: '1',    # Canonical loss Ex1->Ex2
+    })
+    res_1m = md_utilities.parse_spliceai2_record(
+        row_1m, pos_1m, 'C', 'T', '-', vv_minus, 'NM_000702.1', 'c.152G>A'
+    )
+    assert res_1m['outcomes'][0]['feat'] == "Cryptic 3'ss (Exon 2, +540 bp):"
+    assert '+540 bp exon extension' in res_1m['outcomes'][0]['desc']
+    assert res_1m['outcomes'][0]['phase'] == 'multiple of 3 bp, frame-preserving length; check PTC'
+    ex2_1m = [e for e in res_1m['exons'] if e['num'] == 2][0]
+    assert len(ex2_1m['exts']) == 1
+    assert ex2_1m['exts'][0]['start'] == 4151 and ex2_1m['exts'][0]['end'] == 4690
+    assert ex2_1m['exts'][0]['bp'] == 540
+
+    # Case 2: same +650 bp JG without DL/AL and without Canonical loss -> default 300 bp cap keeps Novel 5'ss
+    pos_2 = 1750
+    row_2 = _make_sai2_row('chr7', pos_2, 'A', 'G', '+', summary='0.42', overrides={
+        53: '0.42', 56: '0.01', 59: '0.43', 62: '1', 65: str(21100 - pos_2),
+    })
+    res_2 = md_utilities.parse_spliceai2_record(
+        row_2, pos_2, 'A', 'G', '+', vv_plus, 'NM_000701.1', 'c.101+650A>G'
+    )
+    assert res_2['outcomes'][0]['feat'] == "Novel 5'ss to Exon 2:"
+    ex1_2 = [e for e in res_2['exons'] if e['num'] == 1][0]
+    assert 'exts' not in ex1_2
+
+    # Case 3: +1150 bp (>1000 bp) with DL=-0.45 exceeds 1000 bp cap -> stays Novel 5'ss to Exon 2
+    pos_3 = 1100
+    row_3 = _make_sai2_row('chr7', pos_3, 'G', 'A', '+', summary='0.45', overrides={
+        17: '0.45', 20: '0.92', 23: '0.47', 26: '1',
+        53: '0.41', 56: '0.01', 59: '0.42', 62: '1151', 65: '20000',
+        68: '0.45', 71: '0.90', 74: '0.45', 77: '1', 80: '20000',
+    })
+    res_3 = md_utilities.parse_spliceai2_record(
+        row_3, pos_3, 'G', 'A', '+', vv_plus, 'NM_000701.1', 'c.101G>A'
+    )
+    assert res_3['outcomes'][0]['feat'] == "Novel 5'ss to Exon 2:"
+    ex1_3 = [e for e in res_3['exons'] if e['num'] == 1][0]
+    assert 'exts' not in ex1_3
+
+    # Case 4: deep intronic variant at +600 bp (>300 bp from both exons) with Canonical loss=-0.30, DL=0, AL=0
+    pos_4 = 1700
+    row_4 = _make_sai2_row('chr7', pos_4, 'A', 'G', '+', summary='0.40', overrides={
+        53: '0.40', 56: '0.01', 59: '0.41', 62: '51', 65: str(21100 - pos_4),
+        68: '0.30', 71: '0.85', 74: '0.55', 77: str(1101 - pos_4), 80: str(21100 - pos_4),
+    })
+    _, act1d_4, _, _, jloss_4 = md_utilities._decode_spliceai2_blocks(row_4, pos_4)
+    assert md_utilities._get_spliceai2_abolished_anchors(
+        tx_exons_plus, act1d_4, jloss_4, pos_4, pos_4
+    ) == set()
+    res_4 = md_utilities.parse_spliceai2_record(
+        row_4, pos_4, 'A', 'G', '+', vv_plus, 'NM_000701.1', 'c.101+600A>G'
+    )
+    assert res_4['outcomes'][0]['feat'] == "Novel 5'ss to Exon 2:"
+    ex1_4 = [e for e in res_4['exons'] if e['num'] == 1][0]
+    assert 'exts' not in ex1_4
+
+    # Case 5: exonic variant in Exon 1 with Canonical loss=-0.45, DL=0, AL=0 -> Condition 2 unlocks Ex1 c5 only
+    pos_5 = 1050
+    row_5 = _make_sai2_row('chr7', pos_5, 'C', 'T', '+', summary='0.45', overrides={
+        53: '0.44', 56: '0.01', 59: '0.45', 62: str(1581 - pos_5), 65: str(21100 - pos_5),   # +480 bp on Ex1 c5
+        54: '0.32', 57: '0.01', 60: '0.33', 63: str(1101 - pos_5), 66: str(20620 - pos_5),   # +480 bp on Ex2 c3
+        68: '0.45', 71: '0.90', 74: '0.45', 77: str(1101 - pos_5), 80: str(21100 - pos_5),   # Canonical loss Ex1->Ex2
+    })
+    _, act1d_5, _, _, jloss_5 = md_utilities._decode_spliceai2_blocks(row_5, pos_5)
+    abolished_5 = md_utilities._get_spliceai2_abolished_anchors(
+        tx_exons_plus, act1d_5, jloss_5, pos_5, pos_5
+    )
+    assert abolished_5 == {('c5', 1101)}
+    assert ('c3', 21100) not in abolished_5
+    res_5 = md_utilities.parse_spliceai2_record(
+        row_5, pos_5, 'C', 'T', '+', vv_plus, 'NM_000701.1', 'c.51C>T'
+    )
+    assert res_5['outcomes'][0]['feat'] == "Cryptic 5'ss (Exon 1, +480 bp):"
+    ex1_5 = [e for e in res_5['exons'] if e['num'] == 1][0]
+    assert len(ex1_5['exts']) == 1 and ex1_5['exts'][0]['bp'] == 480
+    # Ex2 c3 (20 kb away) stays capped at 300 bp -> Novel 3'ss from Exon 1
+    assert res_5['outcomes'][1]['feat'] == "Novel 3'ss from Exon 1:"
+    ex2_5 = [e for e in res_5['exons'] if e['num'] == 2][0]
+    assert 'exts' not in ex2_5
+
+    # Verify Rule 4 1D-only fallback and find_spliceai2_alt_transcripts inherit abolished_anchors wiring
+    row_r4 = _make_sai2_row('chr7', 1100, 'G', 'A', '+', summary='0.40', overrides={
+        5: '0.40', 8: '0.01', 11: '0.41', 14: '481',                           # DG at +480 bp (1581)
+        17: '0.35', 20: '0.90', 23: '0.55', 26: '1',                           # DL at Ex1 c5 (1101)
+    })
+    res_r4 = md_utilities.parse_spliceai2_record(
+        row_r4, 1100, 'G', 'A', '+', vv_plus, 'NM_000701.1', 'c.101G>A'
+    )
+    assert "(Exon 1 5'ss, +480 bp)" in res_r4['outcomes'][0]['desc']
+
+    curr_tx = {
+        'tx_start': 1000, 'tx_end': 25150,
+        'exons': [
+            {'num': 1, 'start': 1000, 'end': 1100},
+            {'num': 2, 'start': 21101, 'end': 21250},
+        ]
+    }
+    alt_tx_ext = {
+        'tx_start': 1000, 'tx_end': 25150,
+        'exons': [
+            {'num': 1, 'start': 1000, 'end': 1100},
+            {'num': 2, 'start': 5000, 'end': 5150},     # cassette exon with c5=5151
+            {'num': 3, 'start': 21101, 'end': 21250},
+        ]
+    }
+    row_alt_ext = _make_sai2_row('chr7', 5150, 'G', 'A', '+', summary='0.42', overrides={
+        17: '0.40', 20: '0.90', 23: '0.50', 26: '1',                           # DL at alt Ex2 c5 (5151)
+        53: '0.42', 56: '0.01', 59: '0.43', 62: '481', 65: str(21100 - 5150),  # +480 bp Ex2 ext
+    })
+    res_alt_ext = md_utilities.find_spliceai2_alt_transcripts(
+        row_alt_ext, 5150, 'G', 'A', '+', curr_tx, {'NM_000709.1': alt_tx_ext},
+        current_transcript='NM_000701.1'
+    )
+    assert len(res_alt_ext) == 1
+    assert "Exon 2 5'ss shift (+480 bp, in-frame; JG +0.42)" in res_alt_ext[0]['summary']
+
 ## Deprecated - function managed by missense_visual API, not used in MobiDetails anymore
 
 # @pytest.mark.parametrize(('file', 'chrom', 'start', 'end', 'gene_symbol', 'refseq', 'var_pos', 'searched_score', 'searched_field'), (

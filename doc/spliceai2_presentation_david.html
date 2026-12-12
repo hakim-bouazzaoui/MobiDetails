@@ -707,8 +707,8 @@
     </ul>
     <div class="sidebar-meta">
       <div><b>Base :</b> master <span class="mono">d38ec39</span></div>
-      <div><b>Code relu :</b> <span class="mono">362cfab</span> et corrections suivantes</div>
-      <div><b>Tests :</b> 42 / 42</div>
+      <div><b>Branche :</b> <span class="mono">spliceai2-visual</span></div>
+      <div><b>Tests :</b> 43 / 43</div>
       <div><b>Dépendances ajoutées :</b> aucune</div>
       <div><b>Clavier :</b> &larr; et &rarr; en mode diapositive</div>
     </div>
@@ -790,7 +790,7 @@
           <h4>Avant la PR vers vidboda/MobiDetails@master : deux commits à écarter</h4>
           <p>Ces deux commits contournent seulement les droits de la VM <span class="mono">mddev</span>, où certains fichiers sont en <code>chmod 700</code> et appartiennent à <code>mobidetails:mobidetails</code>. Ils n'ont rien à faire en production.</p>
           <ul class="points">
-            <li><b class="mono">0cd3b58</b> élargit <code>except FileNotFoundError</code> en <code>except (FileNotFoundError, PermissionError)</code> dans <code>check_position_in_bed</code>, parce que <code>hg38_EE.bed</code> est illisible sur mddev. <span class="muted mono small">md_utilities.py:6426-6428</span></li>
+            <li><b class="mono">0cd3b58</b> élargit <code>except FileNotFoundError</code> en <code>except (FileNotFoundError, PermissionError)</code> dans <code>check_position_in_bed</code>, parce que <code>hg38_EE.bed</code> est illisible sur mddev. <span class="muted mono small">md_utilities.py:6482-6484</span></li>
             <li><b class="mono">28ad8ee</b> entoure <code>tabix.open(tabix_file)</code> d'un <code>try / except tabix.TabixError</code> dans <code>get_value_from_tabix_file</code>, parce que l'index AlphaGenome y est illisible. <span class="muted mono small">md_utilities.py:800-803</span></li>
           </ul>
         </div>
@@ -1078,7 +1078,7 @@ if text == 'SpliceAI2':
       <section class="doc-section" id="sec-3" data-slide="3">
         <div class="sec-head">
           <h2 class="sec-title"><span class="sec-num">3</span>Règles sur les exons</h2>
-          <p class="sec-src mono">md_utilities.py:3310-5308 · api.py:634, 782-815, 1717-1764 · md_variant.js:3270-3306</p>
+          <p class="sec-src mono">md_utilities.py:3310-5364 · api.py:634, 782-815, 1717-1764 · md_variant.js:3270-3306</p>
         </div>
         <p class="lede">
           SpliceAI2 ne connaît pas les transcrits RefSeq : il prédit des sites et des jonctions sur le génome.
@@ -1097,7 +1097,7 @@ if text == 'SpliceAI2':
 
           <!-- 3.1 Ancres STAR -->
           <div class="tab-pane active" id="r-star">
-            <p class="pane-src mono">md_utilities.py:3477-3510, 3620-3676, 3714-3893</p>
+            <p class="pane-src mono">md_utilities.py:3477-3510, 3620-3723, 3761-3940</p>
             <div class="fig-first">
               <div>
                 <p>Les exons du transcrit viennent de <code>VariantValidator/genes/{GENE}.json</code>, ouvert <strong>une seule fois</strong> par requête. <code>get_gene_exons_from_vv_json</code> en tire à la fois le transcrit affiché et les autres NM_ autorisés dans la table gene (création de variant <code>'ok'</code> ou <code>'hg19_mapping_default'</code>, présents dans otherIds). L'ancienne fonction <code>get_exons_from_vv_json</code> reste inchangée.</p>
@@ -1135,7 +1135,7 @@ if text == 'SpliceAI2':
             </div>
 
             <h3>Extension ou troncature : deux limites différentes</h3>
-            <p>Un site qui s'éloigne de l'exon dans l'intron (extension) n'est rattaché à cet exon que jusqu'à <strong>300 bp</strong>. Un site qui recule à l'intérieur de l'exon (troncature) est reconnu quelle que soit la distance, par exemple -1251 bp. Au-delà de 300 bp dans l'intron, il devient plus juste de parler d'un nouveau site que d'un exon allongé.</p>
+            <p>Une troncature intra-exonique (<code>shift &lt; 0</code>) reste toujours reconnue sur toute la longueur de l'exon (<code>in_bounds</code>), par exemple à -1251 bp. À l'inverse, une extension dans l'intron (<code>shift &gt; 0</code>) est plafonnée à <strong>300 bp par défaut</strong>, mais peut aller jusqu'à <strong>1 000 bp</strong> (comme le plafond d'un pseudo-exon) <strong>uniquement si la borne canonique de l'exon est elle-même abolie</strong> : soit par une perte 1D DL ou AL sur l'ancre, soit par une perte 2D canonique adjacente lorsque le variant est dans l'exon ou à 300 bp au plus (par exemple la dernière base de l'exon 1 de <em>MET</em>).</p>
 
             <h3>Avant d'appliquer les règles</h3>
             <ul class="points">
@@ -1149,7 +1149,7 @@ if text == 'SpliceAI2':
             <div class="code-box collapsed">
               <div class="code-head">
                 <button type="button" class="code-toggle" onclick="toggleCode(this)">Afficher le code</button><span class="code-sep">-</span>
-                <span class="code-loc">MobiDetailsApp/md_utilities.py:3477-3503, 3625-3676</span>
+                <span class="code-loc">MobiDetailsApp/md_utilities.py:3477-3503, 3620-3723</span>
                 <button type="button" class="code-btn" onclick="copyCode(this)">Copier</button>
               </div>
               <pre class="code-body">def get_gene_exons_from_vv_json(gene_symbol, transcript, ncbi_chr, allowed_transcripts=None):
@@ -1180,7 +1180,12 @@ if text == 'SpliceAI2':
                 alt_tx_map[refseq] = tx_info
     return current_tx_info, alt_tx_map
 
-# MobiDetailsApp/md_utilities.py:3625-3676 (_find_spliceai2_exon_site)
+# MobiDetailsApp/md_utilities.py:3620-3723 (_find_spliceai2_exon_site, _get_spliceai2_abolished_anchors)
+def _find_spliceai2_exon_site(g_pos, tx_exons, strand, tx_start, tx_end, site_type, abolished_anchors=None):
+    # map a genomic donor/acceptor coordinate to a RefSeq exon boundary using STAR 1-based closed intron anchors
+    # '+' strand: canonical donor c5 = exon_end + 1, acceptor c3 = exon_start - 1
+    # '-' strand: canonical donor c5 = exon_start - 1, acceptor c3 = exon_end + 1
+    # returns (exon_index, shift_bp): 0 = canonical, &gt;0 = exon extension (&lt;=300 bp, or &lt;=1000 bp if boundary abolished), &lt;0 = exon truncation
     anchor_key = 'c5'
     if site_type != 'don':
         anchor_key = 'c3'
@@ -1191,7 +1196,7 @@ if text == 'SpliceAI2':
         if exon[anchor_key] is not None and exon[anchor_key] == g_pos:
             return idx, 0
 
-    # search for the closest valid in-bounds exon boundary (300 bp cap for intronic extensions only)
+    # search for the closest valid in-bounds exon boundary (300 bp cap, or 1000 bp if boundary abolished)
     best_idx = -1
     best_abs_dist = None
     best_shift = None
@@ -1223,7 +1228,10 @@ if text == 'SpliceAI2':
         if not in_bounds:
             continue
         abs_dist = abs(shift)
-        if shift &gt; 0 and abs_dist &gt; 300:
+        max_ext = 300
+        if abolished_anchors and (anchor_key, exon[anchor_key]) in abolished_anchors:
+            max_ext = 1000
+        if shift &gt; 0 and abs_dist &gt; max_ext:
             continue
         if best_abs_dist is None or abs_dist &lt; best_abs_dist:
             best_abs_dist = abs_dist
@@ -1232,12 +1240,56 @@ if text == 'SpliceAI2':
 
     if best_idx == -1:
         return -1, None
-    return best_idx, best_shift</pre>
+    return best_idx, best_shift
+
+
+def _get_spliceai2_abolished_anchors(tx_exons, active_1d, jxn_losses, var_start, var_end):
+    # collect canonical exon boundaries ('c5'/'c3', g_coord) abolished by 1D loss or nearby canonical 2D loss
+    lost_1d = set()
+    for site in active_1d:
+        if site['sign'] &lt; 0 and (
+            (site['k'] == 0 and site['delta'] &gt;= 0.05) or site['delta'] &gt;= 0.10
+        ):
+            lost_1d.add((site['type'], site['gPos']))
+
+    abolished = set()
+    # Condition 1: direct 1D loss on canonical donor (c5) or acceptor (c3)
+    for exon in tx_exons:
+        if exon['c5'] is not None and ('don', exon['c5']) in lost_1d:
+            abolished.add(('c5', exon['c5']))
+        if exon['c3'] is not None and ('acc', exon['c3']) in lost_1d:
+            abolished.add(('c3', exon['c3']))
+
+    # Condition 2: canonical 2D loss fallback when neither anchor was captured by 1D Top-3
+    canon_loss_pairs = set()
+    for jl in jxn_losses:
+        if (jl['k'] == 0 and jl['delta'] &gt;= 0.05) or jl['delta'] &gt;= 0.10:
+            canon_loss_pairs.add((jl['dPos'], jl['aPos']))
+
+    if canon_loss_pairs:
+        for idx in range(len(tx_exons) - 1):
+            d_ex = tx_exons[idx]
+            a_ex = tx_exons[idx + 1]
+            d_c5 = d_ex['c5']
+            a_c3 = a_ex['c3']
+            if d_c5 is None or a_c3 is None:
+                continue
+            if (d_c5, a_c3) not in canon_loss_pairs:
+                continue
+            if ('don', d_c5) in lost_1d or ('acc', a_c3) in lost_1d:
+                continue
+            # unlock only the exon anchor near the variant (+/-300 bp around exon span)
+            if (d_ex['start'] - 300) &lt;= var_end and var_start &lt;= (d_ex['end'] + 300):
+                abolished.add(('c5', d_c5))
+            if (a_ex['start'] - 300) &lt;= var_end and var_start &lt;= (a_ex['end'] + 300):
+                abolished.add(('c3', a_c3))
+
+    return abolished</pre>
             </div>
             <div class="code-box collapsed">
               <div class="code-head">
                 <button type="button" class="code-toggle" onclick="toggleCode(this)">Afficher le code</button><span class="code-sep">-</span>
-                <span class="code-loc">MobiDetailsApp/md_utilities.py:3769, 3778-3780, 3871-3893</span>
+                <span class="code-loc">MobiDetailsApp/md_utilities.py:3816, 3825-3827, 3918-3940</span>
                 <button type="button" class="code-btn" onclick="copyCode(this)">Copier</button>
               </div>
               <pre class="code-body">    var_outside_tx = bool(exon_count &gt; 0 and (var_end &lt; tx_start or var_start &gt; tx_end))
@@ -1269,7 +1321,7 @@ if text == 'SpliceAI2':
 
           <!-- 3.2 MET:c.-14-17T>A -->
           <div class="tab-pane" id="r-echo">
-            <p class="pane-src mono">md_utilities.py:3977-4081, 4406-4447</p>
+            <p class="pane-src mono">md_utilities.py:4027-4132, 4457-4498</p>
             <p class="pane-intro">Ce variant (chr7:116699054 T&gt;A) crée un accepteur cryptique 15 bp avant l'exon 2 (AG +0.59) et affaiblit l'accepteur canonique (AL -0.62). Mais SpliceAI2 voit aussi un exon de l'isoforme Ensembl ENST00000456159.1, dont le donneur se trouve à -3254 bp dans l'intron 1, et il rapporte des signaux en double à partir de ce donneur.</p>
 
             <figure class="fig">
@@ -1313,7 +1365,7 @@ if text == 'SpliceAI2':
             <div class="code-box collapsed">
               <div class="code-head">
                 <button type="button" class="code-toggle" onclick="toggleCode(this)">Afficher le code</button><span class="code-sep">-</span>
-                <span class="code-loc">MobiDetailsApp/md_utilities.py:3977-4013, 4047-4081</span>
+                <span class="code-loc">MobiDetailsApp/md_utilities.py:4027-4064, 4098-4132</span>
                 <button type="button" class="code-btn" onclick="copyCode(this)">Copier</button>
               </div>
               <pre class="code-body">        # track Rule 1 pseudo-exon splice anchors and order-independent primary NM_curr endpoints
@@ -1346,10 +1398,10 @@ if text == 'SpliceAI2':
             if d_oob_pre or a_oob_pre or intra_ins_pre:
                 continue
             d_idx_pre, _ = _find_spliceai2_exon_site(
-                jg['dPos'], tx_exons, strand, tx_start, tx_end, 'don'
+                jg['dPos'], tx_exons, strand, tx_start, tx_end, 'don', abolished_anchors
             )
             a_idx_pre, _ = _find_spliceai2_exon_site(
-                jg['aPos'], tx_exons, strand, tx_start, tx_end, 'acc'
+                jg['aPos'], tx_exons, strand, tx_start, tx_end, 'acc', abolished_anchors
             )
             if d_idx_pre != -1 and a_idx_pre != -1:
                 covered_nm_donors.add(jg['dPos'])
@@ -1395,7 +1447,7 @@ if text == 'SpliceAI2':
 
           <!-- 3.3 Pseudo-exon -->
           <div class="tab-pane" id="r-pe">
-            <p class="pane-src mono">md_utilities.py:3798-3828, 3896-3974</p>
+            <p class="pane-src mono">md_utilities.py:3845-3875, 3947-4025</p>
             <div class="fig-first">
               <div>
                 <p>Un pseudo-exon apparaît dans le fichier comme deux gains de jonction séparés : exon i vers un 3'ss intronique, puis un 5'ss intronique vers exon i+1. MobiDetails les réunit en une seule conséquence, <em>Cryptic exon (Exon i-Exon i+1):</em>, avec une boîte dédiée dans le Sashimi.</p>
@@ -1439,7 +1491,7 @@ if text == 'SpliceAI2':
             <div class="code-box collapsed">
               <div class="code-head">
                 <button type="button" class="code-toggle" onclick="toggleCode(this)">Afficher le code</button><span class="code-sep">-</span>
-                <span class="code-loc">MobiDetailsApp/md_utilities.py:3798-3828, 3906-3939</span>
+                <span class="code-loc">MobiDetailsApp/md_utilities.py:3845-3875, 3957-3990</span>
                 <button type="button" class="code-btn" onclick="copyCode(this)">Copier</button>
               </div>
               <pre class="code-body">    def match_1d_site(typed_targets, expected_sign):
@@ -1513,7 +1565,7 @@ if text == 'SpliceAI2':
 
           <!-- 3.4 Saut d'exon & exitron -->
           <div class="tab-pane" id="r-skip">
-            <p class="pane-src mono">md_utilities.py:4030-4033, 4083-4250, 3679-3711</p>
+            <p class="pane-src mono">md_utilities.py:4081-4084, 4134-4301, 3726-3758</p>
             <div class="fig-first">
               <div>
                 <p>Seuls comptent les gains de jonction d'au moins 0.05, et 0.10 pour les rangs secondaires.</p>
@@ -1549,7 +1601,7 @@ if text == 'SpliceAI2':
             <div class="code-box collapsed">
               <div class="code-head">
                 <button type="button" class="code-toggle" onclick="toggleCode(this)">Afficher le code</button><span class="code-sep">-</span>
-                <span class="code-loc">MobiDetailsApp/md_utilities.py:4083-4087, 4191-4216, 3679-3711</span>
+                <span class="code-loc">MobiDetailsApp/md_utilities.py:4134-4138, 4242-4267, 3726-3758</span>
                 <button type="button" class="code-btn" onclick="copyCode(this)">Copier</button>
               </div>
               <pre class="code-body">            is_exitron = (
@@ -1585,8 +1637,10 @@ if text == 'SpliceAI2':
                 acceptor_net = (acceptor_shift or 0) + acceptor_ext_adj
                 net_bp = donor_net + acceptor_net - del_bp
 
-# MobiDetailsApp/md_utilities.py:3679-3711 (_vcf_indel_seg_adj)
+# MobiDetailsApp/md_utilities.py:3726-3758 (_vcf_indel_seg_adj)
 def _vcf_indel_seg_adj(pos_int, ref_seq, alt_seq, seg_lo, seg_hi):
+    # compute exact mRNA length adjustment (bp) when a VCF indel overlaps an included segment [seg_lo, seg_hi]
+    # strips shared VCF prefix/suffix anchor bases first so anchor-adjacent indels do not flip reading-frame parity
     if len(ref_seq) == len(alt_seq):
         return 0
     trimmed_ref = ref_seq
@@ -1606,11 +1660,13 @@ def _vcf_indel_seg_adj(pos_int, ref_seq, alt_seq, seg_lo, seg_hi):
             return len(trimmed_alt)
         return 0
     if trimmed_ref and not trimmed_alt:
+        # pure deletion covering [mut_start, mut_start + len(trimmed_ref) - 1]
         del_end = mut_start + len(trimmed_ref) - 1
         overlap_bp = min(del_end, seg_hi) - max(mut_start, seg_lo) + 1
         if overlap_bp &gt; 0:
             return -overlap_bp
         return 0
+    # complex delins: adjust only when the entire mutated span lies inside [seg_lo, seg_hi]
     del_end = mut_start + len(trimmed_ref) - 1
     if mut_start &gt;= seg_lo and del_end &lt;= seg_hi:
         return len(trimmed_alt) - len(trimmed_ref)
@@ -1620,7 +1676,7 @@ def _vcf_indel_seg_adj(pos_int, ref_seq, alt_seq, seg_lo, seg_hi):
 
           <!-- 3.5 Sites cryptiques, extensions & pertes -->
           <div class="tab-pane" id="r-cryptic">
-            <p class="pane-src mono">md_utilities.py:3830-3858, 4166-4366, 4397-4622, 4747-4767 · md_variant.js:3280-3286</p>
+            <p class="pane-src mono">md_utilities.py:3877-3905, 4217-4417, 4448-4673, 4797-4818 · md_variant.js:3280-3286</p>
             <div class="fig-first">
               <div>
                 <h4>Sites décalés</h4>
@@ -1670,7 +1726,7 @@ def _vcf_indel_seg_adj(pos_int, ref_seq, alt_seq, seg_lo, seg_hi):
             <div class="code-box collapsed">
               <div class="code-head">
                 <button type="button" class="code-toggle" onclick="toggleCode(this)">Afficher le code</button><span class="code-sep">-</span>
-                <span class="code-loc">MobiDetailsApp/md_utilities.py:3830-3858, 4278-4304, 4321-4366 · md_variant.js:3280-3286</span>
+                <span class="code-loc">MobiDetailsApp/md_utilities.py:3877-3905, 4329-4355, 4372-4417 · md_variant.js:3280-3286</span>
                 <button type="button" class="code-btn" onclick="copyCode(this)">Copier</button>
               </div>
               <pre class="code-body">    def add_exon_ext(exon, ext_start, ext_end, outcome_id, bp_val, score_val):
@@ -1790,7 +1846,7 @@ def _vcf_indel_seg_adj(pos_int, ref_seq, alt_seq, seg_lo, seg_hi):
             <div class="code-box collapsed">
               <div class="code-head">
                 <button type="button" class="code-toggle" onclick="toggleCode(this)">Afficher le code</button><span class="code-sep">-</span>
-                <span class="code-loc">MobiDetailsApp/md_utilities.py:4403-4404, 4450-4489, 4525-4543, 4747-4767, 4591-4622</span>
+                <span class="code-loc">MobiDetailsApp/md_utilities.py:4454-4455, 4501-4540, 4576-4594, 4797-4818, 4642-4673</span>
                 <button type="button" class="code-btn" onclick="copyCode(this)">Copier</button>
               </div>
               <pre class="code-body">        def in_sai2_win(g_coord):
@@ -1804,10 +1860,10 @@ def _vcf_indel_seg_adj(pos_int, ref_seq, alt_seq, seg_lo, seg_hi):
                     if jg['delta'] &lt; 0.10:
                         continue
                     jg_d_idx, _ = _find_spliceai2_exon_site(
-                        jg['dPos'], tx_exons, strand, tx_start, tx_end, 'don'
+                        jg['dPos'], tx_exons, strand, tx_start, tx_end, 'don', abolished_anchors
                     )
                     jg_a_idx, _ = _find_spliceai2_exon_site(
-                        jg['aPos'], tx_exons, strand, tx_start, tx_end, 'acc'
+                        jg['aPos'], tx_exons, strand, tx_start, tx_end, 'acc', abolished_anchors
                     )
                     if (
                         jg_d_idx == donor_idx
@@ -1880,7 +1936,7 @@ def _vcf_indel_seg_adj(pos_int, ref_seq, alt_seq, seg_lo, seg_hi):
             r4_ex_note = ''
             if not (top_1d['sign'] &gt; 0 and is_intra_insertion(top_1d['dist'], top_1d['ref'])):
                 e_idx, e_shift = _find_spliceai2_exon_site(
-                    top_1d['gPos'], tx_exons, strand, tx_start, tx_end, top_1d['type']
+                    top_1d['gPos'], tx_exons, strand, tx_start, tx_end, top_1d['type'], abolished_anchors
                 )
                 if e_idx != -1:
                     e_num = tx_exons[e_idx]['num']
@@ -1907,7 +1963,7 @@ def _vcf_indel_seg_adj(pos_int, ref_seq, alt_seq, seg_lo, seg_hi):
 
           <!-- 3.6 Alertes -->
           <div class="tab-pane" id="r-alerts">
-            <p class="pane-src mono">api.py:782-815 · md_utilities.py:3329-3445, 4933-5308</p>
+            <p class="pane-src mono">api.py:782-815 · md_utilities.py:3329-3445, 4984-5364</p>
             <div class="grid-2">
               <div class="card">
                 <h4>Un gène sur l'autre brin</h4>
@@ -1937,10 +1993,10 @@ def _vcf_indel_seg_adj(pos_int, ref_seq, alt_seq, seg_lo, seg_hi):
             <div class="code-box collapsed">
               <div class="code-head">
                 <button type="button" class="code-toggle" onclick="toggleCode(this)">Afficher le code</button><span class="code-sep">-</span>
-                <span class="code-loc">MobiDetailsApp/md_utilities.py:4943-4962, 5024-5029, 5089-5096, 5213-5236, 5280-5308</span>
+                <span class="code-loc">MobiDetailsApp/md_utilities.py:4994-5013, 5077-5082, 5145-5152, 5270-5292, 5336-5364</span>
                 <button type="button" class="code-btn" onclick="copyCode(this)">Copier</button>
               </div>
-              <pre class="code-body"># MobiDetailsApp/md_utilities.py:4943-4962 (_build_sai2_tx_anchors)
+              <pre class="code-body"># MobiDetailsApp/md_utilities.py:4994-5013 (_build_sai2_tx_anchors)
     for idx, ex in enumerate(raw_exons):
         c5 = None
         if idx &lt; exon_count - 1:
@@ -1951,7 +2007,7 @@ def _vcf_indel_seg_adj(pos_int, ref_seq, alt_seq, seg_lo, seg_hi):
         ...
         exon_sigs.add((c3, c5))
 
-# MobiDetailsApp/md_utilities.py:5024-5308 (find_spliceai2_alt_transcripts)
+# MobiDetailsApp/md_utilities.py:5077-5364 (find_spliceai2_alt_transcripts)
     strong_1d_sites = [
         site for site in active_1d
         if site['delta'] &gt;= threshold and not (
@@ -2018,7 +2074,7 @@ def _vcf_indel_seg_adj(pos_int, ref_seq, alt_seq, seg_lo, seg_hi):
       <section class="doc-section" id="sec-4" data-slide="4">
         <div class="sec-head">
           <h2 class="sec-title"><span class="sec-num">4</span>Tableaux et graphique</h2>
-          <p class="sec-src mono">variant.html:1217-1650 · md_utilities.py:4567-4930 · md_variant.js:1676-1736, 1994, 2330</p>
+          <p class="sec-src mono">variant.html:1217-1650 · md_utilities.py:4618-4981 · md_variant.js:1676-1736, 1994, 2330</p>
         </div>
         <p class="lede">
           La fiche montre la même prédiction à quatre endroits, du plus synthétique au plus détaillé.
@@ -2071,7 +2127,7 @@ def _vcf_indel_seg_adj(pos_int, ref_seq, alt_seq, seg_lo, seg_hi):
         <div class="code-box collapsed">
           <div class="code-head">
             <button type="button" class="code-toggle" onclick="toggleCode(this)">Afficher le code</button><span class="code-sep">-</span>
-            <span class="code-loc">MobiDetailsApp/md_utilities.py:4567-4586, 4736-4744</span>
+            <span class="code-loc">MobiDetailsApp/md_utilities.py:4618-4637, 4787-4795</span>
             <button type="button" class="code-btn" onclick="copyCode(this)">Copier</button>
           </div>
           <pre class="code-body">        for idx, exon in enumerate(tx_exons):
@@ -2531,35 +2587,36 @@ def spliceai2_seq():
       <section class="doc-section" id="sec-6" data-slide="6">
         <div class="sec-head">
           <h2 class="sec-title"><span class="sec-num">6</span>Relecture, tests et PR</h2>
-          <p class="sec-src mono">git diff d38ec39 (code et tests) : 11 fichiers, +6779 / -65</p>
+          <p class="sec-src mono">git diff d38ec39 (code et tests) : 11 fichiers, +7003 / -65</p>
         </div>
         <p class="lede">
-          Le diff contre master touche onze fichiers. Voici l'ordre de lecture conseillé, les 42 tests qui le couvrent et un découpage en trois commits pour la pull request.
+          Le diff contre master touche onze fichiers. Voici l'ordre de lecture conseillé, les 43 tests qui le couvrent et un découpage en trois commits pour la pull request.
         </p>
 
         <h3 style="margin-top:0;">Dans quel ordre relire</h3>
         <ol class="files">
           <li><span class="f-num">1</span><span><span class="f-name">MobiDetailsApp/sql/md_resources.yaml</span><span class="f-desc">Ajout de <code>urls.ensembl_g</code> pour les liens Ensembl Gene du bandeau antisens.</span></span><span class="f-diff">+1</span></li>
-          <li><span class="f-num">2</span><span><span class="f-name">MobiDetailsApp/md_utilities.py</span><span class="f-desc">Lecture tabix par brin, cache des gènes codants, lecture unique de {GENE}.json, recherche d'exon (3620-3676), ajustement des indels (3679-3711), <code>parse_spliceai2_record</code> (3714-4930) et <code>find_spliceai2_alt_transcripts</code> (4977-5308). <strong>Ne pas reprendre les lignes 800-803 et 6426-6428</strong>, propres à mddev.</span></span><span class="f-diff">+2047 / -6</span></li>
+          <li><span class="f-num">2</span><span><span class="f-name">MobiDetailsApp/md_utilities.py</span><span class="f-desc">Lecture tabix par brin, cache des gènes codants, lecture unique de {GENE}.json, recherche d'exon et ancres abolies (3620-3723), ajustement des indels (3726-3758), <code>parse_spliceai2_record</code> (3761-4981) et <code>find_spliceai2_alt_transcripts</code> (5028-5364). <strong>Ne pas reprendre les lignes 800-803 et 6482-6484</strong>, propres à mddev.</span></span><span class="f-diff">+2103 / -6</span></li>
           <li><span class="f-num">3</span><span><span class="f-name">MobiDetailsApp/api.py</span><span class="f-desc">Les cinq clés de <code>internal_data</code>, le brin et le filtre <code>mapped_canonical</code> dans otherIds, le bloc SpliceAI2 (1679-1792).</span></span><span class="f-diff">+111 / -31</span></li>
           <li><span class="f-num">4</span><span><span class="f-name">MobiDetailsApp/ajax.py</span><span class="f-desc">La route <code>POST /spliceai2_seq</code> (3196-3248) : validation, CSRF, 600 bp au plus, lecture twobitreader.</span></span><span class="f-diff">+60 / -1</span></li>
           <li><span class="f-num">5</span><span><span class="f-name">templates/md/variant.html, base.html</span><span class="f-desc">Les bandeaux, les deux tableaux, le bloc <span class="mono">#sai2_visual_block</span> et le cache-busting <code>md.css?20261211</code> et <code>md_variant.js?20261211f</code> (ligne 22).</span></span><span class="f-diff">+192 / -19</span></li>
           <li><span class="f-num">6</span><span><span class="f-name">MobiDetailsApp/static/styles/md.css</span><span class="f-desc">Styles sobres, compatibles W3.CSS : barre d'outils, zone de dessin, glisser, tableau des conséquences, bases A C G T.</span></span><span class="f-diff">+143</span></li>
           <li><span class="f-num">7</span><span><span class="f-name">MobiDetailsApp/static/javascript/md_variant.js</span><span class="f-desc">Export PDF, moteur Sashimi (2156-4077), cadrage, ancrage des arcs sur les boîtes fusionnées (3282), piste A C G T, cache et contrôle de REF.</span></span><span class="f-diff">+1945 / -8</span></li>
-          <li><span class="f-num">8</span><span><span class="f-name">tests/ (trois fichiers)</span><span class="f-desc">42 tests autonomes, détaillés ci-dessous.</span></span><span class="f-diff">+2280</span></li>
+          <li><span class="f-num">8</span><span><span class="f-name">tests/ (trois fichiers)</span><span class="f-desc">43 tests autonomes, détaillés ci-dessous.</span></span><span class="f-diff">+2448</span></li>
         </ol>
 
-        <h3>Les 42 tests</h3>
+        <h3>Les 43 tests</h3>
         <div class="grid-3">
           <div class="card">
-            <h4>8 tests Python</h4>
+            <h4>9 tests Python</h4>
             <p class="card-sub mono">tests/test_md_utilities.py</p>
             <ul class="points small">
               <li>Brin -, saut de l'exon 2, site cryptique à +12 bp, hauteur des exons, jonctions non mesurées.</li>
               <li>Pseudo-exon de +96 bp, cas limites, insertion, ajustement indel (+4 - 1 = +3 bp), fenêtre de 32,7 kb.</li>
               <li>La vraie ligne MET exon 14 (hauteur 0.77, ref/alt, ligne 1817) et le cadrage sur MET:c.-15+3300A&gt;G et des introns de 60 kb sur les deux brins (ligne 1870).</li>
               <li>Antisens MUTYH/TOE1 (1952), lecture unique de {GENE}.json (2029), autres NM_ sans bruit (2137).</li>
-              <li>Un test de non-régression à six cas (2463) : filtre d'écho sur MET:c.-14-17T&gt;A et son contre-exemple au-delà de 32,7 kb, sites 1D doubles, intron de 100 bp, troncature longue, exitron, borne d'insertion, pertes jamais orphelines et alertes NM_.</li>
+              <li>Non-régression à six cas (2463) : filtre d'écho sur MET:c.-14-17T&gt;A et au-delà de 32,7 kb, sites 1D doubles, intron de 100 bp, troncature longue, exitron, borne d'insertion, pertes non orphelines et alertes NM_.</li>
+              <li>Extension 300 / 1 000 bp guidée par la borne canonique (ligne 2679) : déblocage si DL/AL ou perte 2D proche de l'exon (brins + et -), plafond à 300 bp sinon, et limite à 1 000 bp.</li>
             </ul>
           </div>
           <div class="card">
@@ -2600,7 +2657,7 @@ node tests/test_spliceai2_acgt_js.js
 # 3. Tests unitaires Flask POST /spliceai2_seq (22/22, zero DB)
 pytest --noconftest tests/test_spliceai2_seq.py -v
 
-# 4. Tests unitaires Python SpliceAI2 (sur mddev avec le venv MobiDetails : 11 historiques + 8 nouveaux)
+# 4. Tests unitaires Python SpliceAI2 (sur mddev avec le venv MobiDetails : 11 historiques + 9 nouveaux)
 PYTHONPATH=. ./venv/bin/pytest tests/test_md_utilities.py -k "SpliceAI2 or spliceai2 or vv_json" -v</pre>
         </div>
 
@@ -2629,15 +2686,16 @@ PYTHONPATH=. ./venv/bin/pytest tests/test_md_utilities.py -k "SpliceAI2 or splic
       <section class="doc-section" id="sec-7" data-slide="7">
         <div class="sec-head">
           <h2 class="sec-title"><span class="sec-num">7</span>La suite : indels à la volée</h2>
-          <p class="sec-src mono">évolution future · illumina-ai/SpliceAI2 · format TSV 84 colonnes</p>
+          <p class="sec-src mono">mobidic/spliceai (SpliceAIApp) · illumina-ai/SpliceAI2 · format TSV 84 colonnes</p>
         </div>
         <p class="lede">
-          Illumina a précalculé les quelque 4 milliards de SNV possibles dans les gènes codants, mais seulement environ 150 millions d'indels déjà vus en population (preprint, p. 48).
-          Pour tous les autres, l'idée est d'interroger un petit serveur GPU séparé qui fait tourner les deux modèles officiels publiés sur Hugging Face et renvoie une ligne au même format de 84 colonnes.
+          Illumina a précalculé les ~4 milliards de SNV possibles mais seulement ~150 millions d'indels observés en population (preprint, p. 48).
+          J'ai déjà testé les deux modèles Hugging Face (<code>illumina-ai/SpliceAI2</code>) sur Colab avec une T4 (16 Go) : ça tourne très vite parce que le modèle est très léger (2 × 13,22 M paramètres par modèle, ~105,8 Mo au total en fp32).
+          Et plutôt que de monter un serveur à part, on peut brancher ça directement dans le serveur <code>mobidic/spliceai</code> (<code>SpliceAIApp</code>) déjà utilisé par MobiDetails.
         </p>
 
         <figure class="fig">
-          <svg viewBox="0 0 960 212" role="img" aria-label="Serveur d'inférence SpliceAI2 pour les indels absents">
+          <svg viewBox="0 0 960 212" role="img" aria-label="Intégration SpliceAI2 dans mobidic/spliceai pour les indels absents">
             <defs>
               <marker id="arr7" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
                 <path d="M 0 1 L 10 5 L 0 9 z" fill="#94a3b8"></path>
@@ -2648,20 +2706,20 @@ PYTHONPATH=. ./venv/bin/pytest tests/test_md_utilities.py -k "SpliceAI2 or splic
               <text x="40" y="56" font-size="12" fill="#64748b">1</text>
               <text x="40" y="78" font-size="15" font-weight="600" fill="#0f172a">MobiDetails</text>
               <text x="40" y="110" font-size="12.5" fill="#475569">indel absent du TSV</text>
-              <text x="40" y="134" font-size="12.5" fill="#475569">appel POST /predict</text>
+              <text x="40" y="134" font-size="12.5" fill="#475569">POST /spliceai2</text>
               <text x="40" y="158" font-size="12.5" fill="#475569">aucun PyTorch ajouté</text>
 
               <rect x="266" y="20" width="200" height="170" rx="12" fill="#eef4fb" stroke="#c9dcf0"></rect>
               <text x="286" y="56" font-size="12" fill="#64748b">2</text>
-              <text x="286" y="78" font-size="15" font-weight="600" fill="#0f172a">Serveur GPU</text>
-              <text x="286" y="110" font-size="12.5" fill="#475569">2 modèles en mémoire</text>
-              <text x="286" y="134" font-size="12.5" fill="#475569">fenêtre de 196 608 bp</text>
-              <text x="286" y="158" font-size="12.5" fill="#475569">1 024 sites partagés</text>
+              <text x="286" y="78" font-size="15" font-weight="600" fill="#0f172a">mobidic/spliceai</text>
+              <text x="286" y="110" font-size="12.5" fill="#475569">SpliceAIApp (db=4)</text>
+              <text x="286" y="134" font-size="12.5" fill="#475569">srun SLURM + .sif</text>
+              <text x="286" y="158" font-size="12.5" fill="#475569">CPU ou GPU (196 kb)</text>
 
               <rect x="512" y="20" width="200" height="170" rx="12" fill="#ffffff" stroke="#e2e8f0"></rect>
               <text x="532" y="56" font-size="12" fill="#64748b">3</text>
-              <text x="532" y="78" font-size="15" font-weight="600" fill="#0f172a">Cache local</text>
-              <text x="532" y="110" font-size="12.5" fill="#475569">clé : variant et brin</text>
+              <text x="532" y="78" font-size="15" font-weight="600" fill="#0f172a">Redis + cache local</text>
+              <text x="532" y="110" font-size="12.5" fill="#475569">hash du variant</text>
               <text x="532" y="134" font-size="12.5" fill="#475569">aucun recalcul</text>
               <text x="532" y="158" font-size="12.5" fill="#475569">ligne de 84 colonnes</text>
 
@@ -2677,23 +2735,23 @@ PYTHONPATH=. ./venv/bin/pytest tests/test_md_utilities.py -k "SpliceAI2 or splic
               <line x1="714" y1="105" x2="754" y2="105" stroke="#94a3b8" stroke-width="1.5" marker-end="url(#arr7)"></line>
             </g>
           </svg>
-          <figcaption>Le serveur produit exactement ce que MobiDetails sait déjà lire : rien n'est à réécrire côté règles ou affichage.</figcaption>
+          <figcaption>SpliceAIApp renvoie exactement la ligne de 84 colonnes que MobiDetails sait déjà lire : rien n'est à réécrire côté règles ou affichage.</figcaption>
         </figure>
 
         <div class="grid-2">
           <div>
-            <h3 style="margin-top:0;">Le serveur</h3>
+            <h3 style="margin-top:0;">Réutiliser SpliceAIApp (mobidic/spliceai)</h3>
             <ul class="points">
-              <li><b>Les deux réplicats</b> <code>spliceai2_multispecies_13M_01</code> et <code>_02</code> (environ 13 millions de paramètres et 20 blocs MetaFormer chacun) restent chargés en mémoire GPU, pour éviter de les relire à chaque requête.</li>
-              <li><b>Les fenêtres du preprint</b> : 196 608 bp sur le brin sens du gène (4 bases et 10 espèces) pour REF et pour ALT, avec une prédiction sur les 65 536 bp centraux, soit ±32 768 bp.</li>
-              <li><b>Les 1 024 sites</b> au meilleur score sont partagés entre les deux allèles et les deux modèles avant le calcul des jonctions (matrice 1 024 × 1 024), puis écrits dans les 84 colonnes : Top-3 DG, DL, AG, AL, JG, JL et summary_score.</li>
+              <li><b>Même schéma que /spliceai, /mobideep, /spip et /missense_visual (Redis db=0..3).</b> Une route <code>POST /spliceai2</code> reprend le circuit déjà en place : soumission via <code>srun</code> SLURM, image Apptainer <code>spliceai2_mobidetails.sif</code>, génome /hidden/hg38.2bit et cache Redis dédié (<code>db=4</code>).</li>
+              <li><b>Les deux réplicats officiels</b> <code>13M_01</code> et <code>_02</code> (~52,9 Mo chacun en fp32) lisent une fenêtre de 196 608 bp sur le brin sens (4 bases et 10 espèces) pour REF et ALT, puis croisent les 1 024 sites partagés pour écrire les 84 colonnes.</li>
+              <li><b>Rien à ajouter dans MobiDetails.</b> Ni PyTorch ni transformers dans le Python 3.6.8 : la ligne renvoyée repasse dans <code>parse_spliceai2_record()</code> et <code>find_spliceai2_alt_transcripts()</code>.</li>
             </ul>
           </div>
           <div>
-            <h3 style="margin-top:0;">Côté MobiDetails</h3>
+            <h3 style="margin-top:0;">Ça tourne aussi sur CPU (et comment l'adapter)</h3>
             <ul class="points">
-              <li><b>Rien de lourd à installer.</b> Ni PyTorch, ni CUDA, ni transformers dans le Python 3.6.8 : seulement un appel HTTP <code>POST /predict</code> quand tabix ne trouve pas l'indel, avec un cache local indexé sur (chr, pos, ref, alt, strand).</li>
-              <li><b>Tout le reste est réutilisé.</b> La réponse passe par <code>parse_spliceai2_record()</code> et <code>find_spliceai2_alt_transcripts()</code>, puis par les tableaux et le Sashimi avec la piste A C G T, sans règle supplémentaire à maintenir.</li>
+              <li><b>Calcul maîtrisé (~6,48 TFLOPs / 3,24 TMACs sur les 4 passes REF + ALT × 2 modèles)</b> grâce au pooling progressif <code>2^(b//4)</code> qui divise le coût des blocs par 2,58 (196 kb &rarr; 12 kb) : &lt; 0,5 s sur T4, ~5-15 s sur CPU multi-cœurs (8-16 cœurs, moins que les 30 s-5 min de SpliceAI-visual complet), et instantané ensuite via Redis.</li>
+              <li><b>Quatre adaptations simples du repo Illumina/SpliceAI2 :</b> (1) enlever <code>Trainer(precision="16-mixed")</code> et <code>torch.compile</code> (fp32/bf16 CPU ou <strong>ONNX Runtime</strong>), (2) retirer <code>checkpoint.checkpoint()</code> de model.py:112, (3) passer un modèle à la fois (~1,4 Go de RAM au lieu de 5,4 Go), (4) vectoriser <code>_one_hot_encode</code> sur hg38.2bit.</li>
             </ul>
           </div>
         </div>
@@ -2701,9 +2759,31 @@ PYTHONPATH=. ./venv/bin/pytest tests/test_md_utilities.py -k "SpliceAI2 or splic
         <div class="note">
           <h4>Deux points d'attention</h4>
           <ul class="points">
-            <li><b>Licence.</b> Les poids sur Hugging Face (illumina-ai/SpliceAI2) sont réservés à un usage académique non commercial. Il faudra garder la même restriction que pour SpliceAI (<code>g.user['academic']</code>, variant.html:1279) et indiquer sur la fiche que le score vient d'une inférence à la volée.</li>
-            <li><b>Précision numérique.</b> Les modèles ont été entraînés en bfloat16 sur des H100 (preprint, p. 24). En fp16 sur un GPU plus ancien, ou avec torch.compile, on peut voir des écarts de l'ordre de ±0,01 ou une permutation des derniers des 1 024 sites. Mieux vaut rester en bf16 ou fp32 et vérifier sur des indels déjà présents dans le fichier d'Illumina.</li>
+            <li><b>Licence académique non commerciale.</b> Les poids sur Hugging Face (<code>illumina-ai/SpliceAI2</code>) demandent de garder le même contrôle d'accès que pour SpliceAI (<code>g.user['academic']</code>, variant.html:1279) et de signaler sur la fiche que le score est calculé à la volée.</li>
+            <li><b>Précision.</b> Les modèles ont été entraînés en bfloat16 sur H100 (preprint, p. 24) : mieux vaut rester en bf16 ou fp32 (sans fp16 sur ancien GPU) et valider les sorties sur des indels déjà présents dans le TSV d'Illumina.</li>
           </ul>
+        </div>
+
+        <div class="code-box collapsed">
+          <div class="code-head">
+            <button type="button" class="code-toggle" onclick="toggleCode(this)">Afficher le code</button><span class="code-sep">-</span>
+            <span class="code-loc">SpliceAIApp (/spliceai2, db=4) · Illumina/SpliceAI2 (score.py:34,36 · model.py:79,112,214-215 · dataset.py:25)</span>
+            <button type="button" class="code-btn" onclick="copyCode(this)">Copier</button>
+          </div>
+          <pre class="code-body"># 1. Ajout dans mobidic/spliceai (SpliceAIApp/__init__.py + route/spliceai2.py)
+# Meme schema que /spliceai (db=0), /mobideep (db=1), /spip (db=2), /missense_visual (db=3)
+api.add_resource(SpliceAi2, "/spliceai2")  # Redis db=4, hash du variant + brin
+# srun -N 1 -c 8 -p &lt;partition&gt; apptainer run spliceai2_mobidetails.sif --2bit /hidden/hg38.2bit ...
+
+# 2. Quatre retouches simples dans Illumina/SpliceAI2 pour CPU (ou T4) sans changer les scores :
+# (1) score.py:34,36 - retirer Trainer(precision="16-mixed") et torch.compile :
+#     map_location="cpu", model.eval(), torch.inference_mode() en fp32/bf16, ou export ONNX Runtime
+# (2) model.py:79,112 - pool=tuple(2 ** (b // 4) for b in range(32)) reduit 196 608 bp -&gt; 12 288 bp ;
+#     remplacer checkpoint.checkpoint(self._blocks[b], x, use_reentrant=False) par self._blocks[b](x)
+# (3) model.py:214-215 - passer model_01 puis model_02 un par un au lieu de [model.forward(...) for model in self._models]
+#     (ramene la RAM de ~5,4 Go a ~1,4 Go en fp32)
+# (4) dataset.py:25 - remplacer [channel_map.get(n, 0) for n in nuc_seq]
+#     par une table de correspondance NumPy uint8 lue depuis hg38.2bit (twobitreader)</pre>
         </div>
       </section>
 
